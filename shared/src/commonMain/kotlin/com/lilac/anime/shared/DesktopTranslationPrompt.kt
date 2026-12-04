@@ -2,11 +2,25 @@ package com.lilac.anime.shared
 
 data class DesktopModelPrompt(val prompt: String, val temperature: Double, val topP: Double, val topK: Int, val repetition: Double)
 object DesktopTranslationPrompt {
+    // Compiled once: kind() classifies every model pick and clean() runs on every translated output.
+    private val jakoModel = Regex("ja-ko-vn|jako", RegexOption.IGNORE_CASE)
+    private val jakoTemplate = Regex("일한 번역가|고유명사 및 용어 규칙")
+    private val gemmaModel = Regex("gemma-?4", RegexOption.IGNORE_CASE)
+    private val generalModel = Regex("exaone|qwen3\\.[5-9]|aya[-_ ]?(?:expanse|\\d)", RegexOption.IGNORE_CASE)
+    private val moeModel = Regex("a3b|30b", RegexOption.IGNORE_CASE)
+    private val specialTokens = Regex("<\\|[a-z_]+\\|>", RegexOption.IGNORE_CASE)
+    private val lineEndings = Regex("\\r\\n?")
+    private val targetEdge = Regex("^<target>|</target>$")
+    private val fenceOpen = Regex("^```(?:text|plaintext|korean|ko)?\\s*", RegexOption.IGNORE_CASE)
+    private val fenceClose = Regex("\\s*```$")
+    private val targetBlock = Regex("<target>([\\s\\S]*?)</target>", RegexOption.IGNORE_CASE)
+    private val kana = Regex("[぀-ゟ゠-ヺヽ-ヿ]")
+
     fun kind(modelName: String, template: String): String = when {
-        Regex("ja-ko-vn|jako", RegexOption.IGNORE_CASE).containsMatchIn(modelName) || Regex("일한 번역가|고유명사 및 용어 규칙").containsMatchIn(template) -> "jako"
-        Regex("gemma-?4", RegexOption.IGNORE_CASE).containsMatchIn(modelName) || template.contains("<|turn>") -> "gemma"
-        Regex("exaone|qwen3\\.[5-9]|aya[-_ ]?(?:expanse|\\d)", RegexOption.IGNORE_CASE).containsMatchIn(modelName) -> "general"
-        modelName.contains("hy-mt2", true) -> if (Regex("a3b|30b", RegexOption.IGNORE_CASE).containsMatchIn(modelName)) "hy-mt2-moe" else "hy-mt2"
+        jakoModel.containsMatchIn(modelName) || jakoTemplate.containsMatchIn(template) -> "jako"
+        gemmaModel.containsMatchIn(modelName) || template.contains("<|turn>") -> "gemma"
+        generalModel.containsMatchIn(modelName) -> "general"
+        modelName.contains("hy-mt2", true) -> if (moeModel.containsMatchIn(modelName)) "hy-mt2-moe" else "hy-mt2"
         modelName.contains("hy-mt", true) -> "hy-mt"
         else -> "chat"
     }
@@ -54,12 +68,12 @@ object DesktopTranslationPrompt {
         return DesktopModelPrompt(reference + asked + "\n\n" + text, 0.7, 0.8, 20, 1.05)
     }
     fun clean(output: String, original: String): String {
-        var value = output.replace(Regex("<\\|[a-z_]+\\|>", RegexOption.IGNORE_CASE), "").replace(Regex("\\r\\n?"), "\n").trim()
-            .replace(Regex("^<target>|</target>$"), "").trim()
-            .replace(Regex("^```(?:text|plaintext|korean|ko)?\\s*", RegexOption.IGNORE_CASE), "").replace(Regex("\\s*```$"), "").trim()
-        Regex("<target>([\\s\\S]*?)</target>", RegexOption.IGNORE_CASE).find(value)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { value = it }
+        var value = output.replace(specialTokens, "").replace(lineEndings, "\n").trim()
+            .replace(targetEdge, "").trim()
+            .replace(fenceOpen, "").replace(fenceClose, "").trim()
+        targetBlock.find(value)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { value = it }
         return value.split('\n').map { it.trimEnd() }.filter { it.isNotEmpty() }.takeLast(original.split('\n').count { it.isNotEmpty() }.coerceAtLeast(1)).joinToString("\n")
     }
-    fun needsRetry(text: String): Boolean = text.isEmpty() || Regex("[぀-ゟ゠-ヺヽ-ヿ]").containsMatchIn(text)
+    fun needsRetry(text: String): Boolean = text.isEmpty() || kana.containsMatchIn(text)
     fun maxTokens(source: String): Int = (48 + source.length * 3).coerceAtMost(512)
 }
