@@ -14,18 +14,73 @@ data class KairanMatch(val post: KairanPost, val similarity: Double)
 object KairanPostMatcher {
     private const val MIN_SIMILARITY = 0.52
 
+    // Compiled once: the episode-independent patterns ran per candidate post otherwise.
+    private val subtitleKo1 = Regex("\\b(?:한글\\s*)?자막\\b", RegexOption.IGNORE_CASE)
+    private val subtitleKo2 = Regex("\\b(?:한국어\\s*)?자막\\b", RegexOption.IGNORE_CASE)
+    private val subtitleEn = Regex("\\b(?:subtitle|sub)\\b", RegexOption.IGNORE_CASE)
+    private val titlePunctuation = Regex("[\\[\\]【】()（）{}<>〈〉:：|]")
+    private val whitespaceRuns = Regex("\\s+")
+    private val seasonPatterns = listOf(
+        Regex("""(?<!\d)(\d{1,2})\s*(?:기|期|시즌|season)(?![a-z])"""),
+        Regex("""(?<![a-z])(\d{1,2})(?:st|nd|rd|th)\s+season(?![a-z])""", RegexOption.IGNORE_CASE),
+        Regex("""(?:season|s)\s*(\d{1,2})(?!\d)""", RegexOption.IGNORE_CASE)
+    )
+
+    /**
+     * The episode-dependent patterns. One scan of a post list matches a single episode, so compile
+     * them once per scan instead of inside every per-candidate predicate.
+     */
+    private class EpisodePatterns(episode: Int, episodeKey: String) {
+        private val key = episodeKey.lowercase()
+        private val ep = episode.toString()
+        val keyed = key != ep
+        val keyLabel = listOf(
+            Regex("(?:^|\\s|[\\[\\]()._-])0*${Regex.escape(key)}\\s*(?:화|회|편|話)?(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE),
+            Regex("(?:^|\\s|[\\[\\]()._-])(?:ep|e|episode|#)\\s*0*${Regex.escape(key)}(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE)
+        )
+        val keyUrl = Regex("(?:-|_)0*${episode}a\\.html(?:$|[?#])", RegexOption.IGNORE_CASE)
+        val explicit = listOf(
+            Regex("(?:^|\\s|[\\[\\]()._-])0*$ep(?:\\s*(?:화|회|편|話))(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE),
+            Regex("(?:^|\\s|[\\[\\]()._-])(?:ep|e|episode|#)\\s*0*$ep(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE),
+            Regex("(?:^|\\s|[\\[\\]()._-])0*$ep(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE)
+        )
+        val numericUrl = Regex("(?:-|_)0*$ep\\.html(?:$|[?#])", RegexOption.IGNORE_CASE)
+        val stripEpLabel = Regex("(?:ep|episode|e)\\s*0*$ep", RegexOption.IGNORE_CASE)
+        val stripEpSuffix = Regex("0*$ep\\s*(?:화|회|편|話)", RegexOption.IGNORE_CASE)
+        val stripEpBare = Regex("(?<!\\d)0*$ep(?!\\d)")
+
+        fun matches(postTitle: String, url: String): Boolean {
+            if (keyed) {
+                val title = postTitle.lowercase()
+                if (keyLabel.any { it.containsMatchIn(title) }) return true
+                return keyUrl.containsMatchIn(url.lowercase()) && key == "${ep}a"
+            }
+            val title = postTitle.lowercase()
+            if (explicit.any { it.containsMatchIn(title) }) return true
+            return numericUrl.containsMatchIn(url.lowercase())
+        }
+
+        fun removeTokens(title: String): String = title
+            .replace(stripEpLabel, " ")
+            .replace(stripEpSuffix, " ")
+            .replace(stripEpBare, " ")
+            .replace(whitespaceRuns, " ")
+            .trim()
+    }
+
     fun findBestMatch(animeTitle: String, episodeNumber: Int, posts: List<KairanPost>, episodeKey: String = episodeNumber.toString()): KairanMatch? {
         if (animeTitle.isBlank() || episodeNumber <= 0) return null
         val normalizedAnimeTitle = KairanTitleNormalizer.normalize(animeTitle)
         Log.d("KairanMatcher", "QUERY_NORMALIZED original=[$animeTitle] normalized=[$normalizedAnimeTitle] posts=${posts.size}")
+        val episode = EpisodePatterns(episodeNumber, episodeKey)
 
         val candidates = posts.asSequence()
             .filter {
-                episodeMatch(it.title, it.url, episodeNumber, episodeKey) &&
+                episode.matches(it.title, it.url) &&
                     seasonCompatible(animeTitle, it.title, it.url)
             }
             .map { post ->
-                val candidateTitle = removeEpisodeTokens(post.title, episodeNumber)
+                val candidateTitle = episode.removeTokens(post.title)
                 val normalizedCandidate = KairanTitleNormalizer.normalize(candidateTitle)
                 val score = weightedSimilarity(normalizedAnimeTitle, normalizedCandidate)
                 Log.d("KairanMatcher", "COMPARE query=[$normalizedAnimeTitle] candidate=[${post.title}] normalized=[$normalizedCandidate] score=$score")
@@ -43,7 +98,7 @@ object KairanPostMatcher {
         if (episodeNumber == 1) {
             val titleOnly = posts.asSequence()
                 .map { post ->
-                    val candidateTitle = removeEpisodeTokens(post.title, episodeNumber)
+                    val candidateTitle = episode.removeTokens(post.title)
                     val normalizedCandidate = normalizePostTitleForTitleOnly(candidateTitle)
                     val score = weightedSimilarity(normalizedAnimeTitle, normalizedCandidate)
                     Log.d(
@@ -78,11 +133,11 @@ object KairanPostMatcher {
 
     private fun normalizePostTitleForTitleOnly(title: String): String {
         var value = title
-            .replace(Regex("\\b(?:한글\\s*)?자막\\b", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\b(?:한국어\\s*)?자막\\b", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\b(?:subtitle|sub)\\b", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("[\\[\\]【】()（）{}<>〈〉:：|]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(subtitleKo1, " ")
+            .replace(subtitleKo2, " ")
+            .replace(subtitleEn, " ")
+            .replace(titlePunctuation, " ")
+            .replace(whitespaceRuns, " ")
             .trim()
 
         // Blogger/커뮤니티에서 '카구야'와 '가구야'가 혼용되는 경우가 있어
@@ -114,12 +169,7 @@ object KairanPostMatcher {
 
     private fun extractSeasonNumber(value: String): Int? {
         val text = value.lowercase()
-        val patterns = listOf(
-            Regex("""(?<!\d)(\d{1,2})\s*(?:기|期|시즌|season)(?![a-z])"""),
-            Regex("""(?<![a-z])(\d{1,2})(?:st|nd|rd|th)\s+season(?![a-z])""", RegexOption.IGNORE_CASE),
-            Regex("""(?:season|s)\s*(\d{1,2})(?!\d)""", RegexOption.IGNORE_CASE)
-        )
-        return patterns.asSequence()
+        return seasonPatterns.asSequence()
             .mapNotNull { it.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull() }
             .firstOrNull()
     }
@@ -196,42 +246,6 @@ object KairanPostMatcher {
     }
 
     // 기존 서비스의 엄격한 회차 판정을 유지한다. 제목에서 회차를 제거한 뒤 유사도를 계산한다.
-    fun episodeMatch(postTitle: String, url: String, episode: Int, episodeKey: String = episode.toString()): Boolean {
-        val key = episodeKey.lowercase()
-        if (key != episode.toString()) {
-            val escaped = Regex.escape(key)
-            val labelPatterns = listOf(
-                Regex("(?:^|\\s|[\\[\\]()._-])0*$escaped\\s*(?:화|회|편|話)?(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE),
-                Regex("(?:^|\\s|[\\[\\]()._-])(?:ep|e|episode|#)\\s*0*$escaped(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE)
-            )
-            if (labelPatterns.any { it.containsMatchIn(postTitle.lowercase()) }) return true
-            if (Regex("(?:-|_)0*${episode}a\\.html(?:$|[?#])", RegexOption.IGNORE_CASE).containsMatchIn(url.lowercase()) && key == "${episode}a") return true
-            return false
-        }
-        return episodeMatchNumeric(postTitle, url, episode)
-    }
-
-
-    private fun episodeMatchNumeric(postTitle: String, url: String, episode: Int): Boolean {
-        val title = postTitle.lowercase()
-        val ep = episode.toString()
-        val explicit = listOf(
-            Regex("(?:^|\\s|[\\[\\]()._-])0*$ep(?:\\s*(?:화|회|편|話))(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE),
-            Regex("(?:^|\\s|[\\[\\]()._-])(?:ep|e|episode|#)\\s*0*$ep(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE),
-            Regex("(?:^|\\s|[\\[\\]()._-])0*$ep(?=$|\\s|[\\[\\]()._-])", RegexOption.IGNORE_CASE)
-        )
-        if (explicit.any { it.containsMatchIn(title) }) return true
-        return Regex("(?:-|_)0*$ep\\.html(?:$|[?#])", RegexOption.IGNORE_CASE)
-            .containsMatchIn(url.lowercase())
-    }
-
-    private fun removeEpisodeTokens(title: String, episode: Int): String {
-        val ep = episode.toString()
-        return title
-            .replace(Regex("(?:ep|episode|e)\\s*0*$ep", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("0*$ep\\s*(?:화|회|편|話)", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("(?<!\\d)0*$ep(?!\\d)"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-    }
+    fun episodeMatch(postTitle: String, url: String, episode: Int, episodeKey: String = episode.toString()): Boolean =
+        EpisodePatterns(episode, episodeKey).matches(postTitle, url)
 }
