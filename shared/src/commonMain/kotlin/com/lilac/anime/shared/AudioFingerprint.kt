@@ -135,6 +135,18 @@ object AudioFingerprint {
 
     private fun Double.pow(exp: Double): Double = kotlin.math.exp(exp * kotlin.math.ln(this))
 
+    /** Σ frame² per frame, summed in the same order cosine() accumulates, so scores are bit-identical. */
+    private fun squaredNorms(values: FloatArray, frames: Int): DoubleArray {
+        val norms = DoubleArray(frames)
+        for (f in 0 until frames) {
+            val off = f * FINGERPRINT_BINS
+            var sum = 0.0
+            for (k in 0 until FINGERPRINT_BINS) { val v = values[off + k].toDouble(); sum += v * v }
+            norms[f] = sum
+        }
+        return norms
+    }
+
     private fun cosine(a: FloatArray, ai: Int, b: FloatArray, bi: Int, length: Int): Double {
         var dot = 0.0; var aa = 0.0; var bb = 0.0
         for (k in 0 until length) {
@@ -162,13 +174,56 @@ object AudioFingerprint {
         var globalBestA = -1
         var globalBestB = -1
 
+        // The scan below used to cost O((frames/step)^2 * seedBlock * bins) — hundreds of millions of
+        // multiply-adds per episode pair.  A seed score is the mean of per-frame cosines along one
+        // diagonal bi - ai = const, so per diagonal a prefix sum over those cosines answers every seed
+        // position in O(1), and each frame's squared norm is computed once instead of per pair.
+        // The arithmetic per frame pair is unchanged, so scores match the direct computation.
+        val maxAi = aFrames - seedBlock
+        val maxBi = bFrames - seedBlock
+        val aNorm2 = squaredNorms(a, aFrames)
+        val bNorm2 = squaredNorms(b, bFrames)
+        val diagOffset = maxAi / step
+        val diagCount = diagOffset + maxBi / step + 1
+        val diagPrefix = arrayOfNulls<DoubleArray>(diagCount)
+
+        fun diagonalPrefix(dd: Int): DoubleArray {
+            diagPrefix[dd]?.let { return it }
+            val d = (dd - diagOffset) * step
+            val aiLo = maxOf(0, -d)
+            val aiHi = minOf(maxAi, maxBi - d)
+            // Frame dots are needed from the first seed start through its last frame.
+            val tLo = aiLo
+            val tHi = aiHi + seedBlock - 1
+            val prefix = DoubleArray(seedBlock + aiHi - aiLo + 2)
+            var acc = 0.0
+            for (t in tLo..tHi) {
+                val x = t
+                val y = t + d
+                var dot = 0.0
+                if (aNorm2[x] > 1e-9 && bNorm2[y] > 1e-9) {
+                    val xo = x * FINGERPRINT_BINS; val yo = y * FINGERPRINT_BINS
+                    for (k in 0 until FINGERPRINT_BINS) dot += a[xo + k].toDouble() * b[yo + k].toDouble()
+                    acc += dot / kotlin.math.sqrt(aNorm2[x] * bNorm2[y])
+                }
+                // else the frame cosine is exactly 0.0, as in cosine()
+                prefix[t - tLo + 1] = acc
+            }
+            diagPrefix[dd] = prefix
+            return prefix
+        }
+
         var ai = 0
-        while (ai + seedBlock <= aFrames) {
-            var bestBi = -1
+        while (ai <= maxAi) {
             var bestScore = -1.0
+            var bestBi = -1
             var bi = 0
-            while (bi + seedBlock <= bFrames) {
-                val score = sequenceCosineFrames(a, ai, b, bi, seedBlock)
+            while (bi <= maxBi) {
+                val dd = (bi - ai) / step + diagOffset
+                val prefix = diagonalPrefix(dd)
+                val tLo = maxOf(0, ai - bi) // aiLo of this diagonal
+                val sum = prefix[ai - tLo + seedBlock] - prefix[ai - tLo]
+                val score = sum / seedBlock
                 if (score > bestScore) {
                     bestScore = score
                     bestBi = bi
