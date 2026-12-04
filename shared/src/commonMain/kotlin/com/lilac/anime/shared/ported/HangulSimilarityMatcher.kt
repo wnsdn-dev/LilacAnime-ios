@@ -12,10 +12,14 @@ data class HangulVector(val cho: Int, val jung: Int, val jong: Int)
 
 /** Shared title matcher for Korean/Latin/Japanese anime titles. */
 object HangulSimilarityMatcher {
+    // Compiled once: a search or a post scan runs filterNoise on every title it compares.
+    private val noiseChars = Regex("[^가-힣a-zA-Z0-9\u3400-\u9FFF\u3040-\u309F\u30A0-\u30FF\\s]")
+    private val whitespaceRuns = Regex("\\s+")
+
     fun filterNoise(input: String): String = input
         .lowercase()
-        .replace(Regex("[^가-힣a-zA-Z0-9\\u3400-\\u9FFF\\u3040-\\u309F\\u30A0-\\u30FF\\s]"), " ")
-        .replace(Regex("\\s+"), " ")
+        .replace(noiseChars, " ")
+        .replace(whitespaceRuns, " ")
         .trim()
 
     fun decomposeHangul(c: Char): HangulVector? {
@@ -39,9 +43,13 @@ object HangulSimilarityMatcher {
         return 1.0
     }
 
-    fun weightedEditDistance(first: String, second: String): Double {
-        val a = filterNoise(first).replace(" ", "")
-        val b = filterNoise(second).replace(" ", "")
+    private fun compact(input: String): String = filterNoise(input).replace(" ", "")
+
+    fun weightedEditDistance(first: String, second: String): Double =
+        editDistance(compact(first), compact(second))
+
+    // The DP on already-normalized input: similarity() normalizes once and must not pay for it twice.
+    private fun editDistance(a: String, b: String): Double {
         if (a.isEmpty()) return b.length.toDouble()
         if (b.isEmpty()) return a.length.toDouble()
         var previous = DoubleArray(b.length + 1) { it.toDouble() }
@@ -57,12 +65,12 @@ object HangulSimilarityMatcher {
     }
 
     fun similarity(first: String, second: String): Double {
-        val a = filterNoise(first).replace(" ", "")
-        val b = filterNoise(second).replace(" ", "")
+        val a = compact(first)
+        val b = compact(second)
         if (a.isEmpty() || b.isEmpty()) return 0.0
         if (a == b) return 1.0
         if (a.contains(b) || b.contains(a)) return 0.90
-        return (1.0 - weightedEditDistance(a, b) / maxOf(a.length, b.length).toDouble()).coerceIn(0.0, 1.0)
+        return (1.0 - editDistance(a, b) / maxOf(a.length, b.length).toDouble()).coerceIn(0.0, 1.0)
     }
 
     /** Compatibility score for existing chapter detection thresholds (0..10000). */

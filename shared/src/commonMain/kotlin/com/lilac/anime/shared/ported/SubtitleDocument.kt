@@ -1,5 +1,6 @@
 package com.lilac.anime.shared.ported
 import com.lilac.anime.shared.compat.*
+import kotlin.math.roundToLong
 object SubtitleDocument {
     data class Cue(val startMs: Long, val endMs: Long, val text: String, val raw: String, val kind: String, val index: Int)
     // Compiled once: parsing and translation run these on every block, line or cue of a file.
@@ -180,35 +181,43 @@ object SubtitleDocument {
                 m.groupValues[3].trim().toDoubleOrNull()?.let { it > 0 && it <= 240 } == true
         }
         val fps = header?.third?.groupValues?.get(3)?.trim()?.toDoubleOrNull() ?: 25.0
-        return raw.filter { it !== header }.mapIndexedNotNull { cueIndex, (_, line, match) ->
-            val start = match.groupValues[1].toLongOrNull() ?: return@mapIndexedNotNull null
-            val end = match.groupValues[2].toLongOrNull() ?: return@mapIndexedNotNull null
-            if (end <= start) return@mapIndexedNotNull null
+        // The index keys the translation array: count accepted cues, not parsed lines.
+        var cueIndex = 0
+        return raw.filter { it !== header }.mapNotNull { (_, line, match) ->
+            val start = match.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+            val end = match.groupValues[2].toLongOrNull() ?: return@mapNotNull null
+            if (end <= start) return@mapNotNull null
             Cue((start * 1000 / fps).toLong(), (end * 1000 / fps).toLong(),
-                match.groupValues[3].replace("|", "\\N").trim(), line, "sub", cueIndex)
+                match.groupValues[3].replace("|", "\\N").trim(), line, "sub", cueIndex++)
         }
     }
 
-    private fun parseMpl2(c: String): List<Cue> = c.lineSequence().mapIndexedNotNull { idx, line ->
-        val m = mpl2Line.find(line) ?: return@mapIndexedNotNull null
-        val start = m.groupValues[1].toLongOrNull()?.times(100L) ?: return@mapIndexedNotNull null
-        val end = m.groupValues[2].toLongOrNull()?.times(100L) ?: return@mapIndexedNotNull null
-        Cue(start, end, m.groupValues[3].replace("|", "\\n").trim(), line, "mpl2", idx)
-    }.toList()
+    private fun parseMpl2(c: String): List<Cue> {
+        // The index keys the translation array: count accepted cues, not source lines.
+        var idx = 0
+        return c.lineSequence().mapNotNull { line ->
+            val m = mpl2Line.find(line) ?: return@mapNotNull null
+            val start = m.groupValues[1].toLongOrNull()?.times(100L) ?: return@mapNotNull null
+            val end = m.groupValues[2].toLongOrNull()?.times(100L) ?: return@mapNotNull null
+            Cue(start, end, m.groupValues[3].replace("|", "\\n").trim(), line, "mpl2", idx++)
+        }.toList()
+    }
 
     private fun parseTtml(c: String): List<Cue> {
         val regex = ttmlParagraph
-        return regex.findAll(c).mapIndexedNotNull { idx, m ->
+        // The index keys the translation array: count accepted cues, not every <p> match.
+        var idx = 0
+        return regex.findAll(c).mapNotNull { m ->
             val attrs = m.groupValues[1]
             val body = m.groupValues[2]
             val begin = ttmlBegin.find(attrs)?.groupValues?.get(1)
             val end = ttmlEnd.find(attrs)?.groupValues?.get(1)
             val dur = ttmlDur.find(attrs)?.groupValues?.get(1)
-            val start = ttmlTime(begin) ?: return@mapIndexedNotNull null
-            val finish = ttmlTime(end) ?: dur?.let { start + (ttmlDuration(it) ?: return@mapIndexedNotNull null) } ?: return@mapIndexedNotNull null
+            val start = ttmlTime(begin) ?: return@mapNotNull null
+            val finish = ttmlTime(end) ?: dur?.let { start + (ttmlDuration(it) ?: return@mapNotNull null) } ?: return@mapNotNull null
             val text = body.trim()
-            if (text.isBlank()) return@mapIndexedNotNull null
-            Cue(start, finish, text, m.value, "ttml", idx)
+            if (text.isBlank()) return@mapNotNull null
+            Cue(start, finish, text, m.value, "ttml", idx++)
         }.toList()
     }
 
@@ -245,10 +254,13 @@ object SubtitleDocument {
             val blocks = original.replace("\r\n", "\n").split(blankLines)
             var i = 0
             blocks.joinToString("\n\n") { block ->
-                val cue = cues.getOrNull(i) ?: return@joinToString block
                 if (!block.contains(" --> ")) return@joinToString block
                 val lines = block.lines().toMutableList(); val ti = lines.indexOfFirst { it.contains(" --> ") }
-                if (ti >= 0) { lines.subList(ti + 1, lines.size).clear(); lines += restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind); i++ }
+                // parse() drops a block whose timing line does not parse: leave it alone and keep the cues aligned.
+                val parses = ti >= 0 && vttTiming.find(lines[ti])?.let { webVttTime(it.groupValues[1]) != null && webVttTime(it.groupValues[2]) != null } == true
+                if (!parses) return@joinToString block
+                val cue = cues.getOrNull(i) ?: return@joinToString block
+                lines.subList(ti + 1, lines.size).clear(); lines += restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind); i++
                 lines.joinToString("\n")
             }
         }
@@ -256,10 +268,13 @@ object SubtitleDocument {
             val blocks = original.replace("\r\n", "\n").split(blankLines)
             var i = 0
             blocks.joinToString("\n\n") { block ->
-                val cue = cues.getOrNull(i) ?: return@joinToString block
                 if (!block.contains(",")) return@joinToString block
                 val lines = block.lines().toMutableList()
-                if (lines.size >= 2) { lines.subList(1, lines.size).clear(); lines += restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind); i++ }
+                val times = lines.firstOrNull()?.split(',')
+                val parses = times?.size == 2 && webVttTime(times[0].trim()) != null && webVttTime(times[1].trim()) != null
+                if (!parses || lines.size < 2) return@joinToString block
+                val cue = cues.getOrNull(i) ?: return@joinToString block
+                lines.subList(1, lines.size).clear(); lines += restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind); i++
                 lines.joinToString("\n")
             }
         }
@@ -287,6 +302,15 @@ object SubtitleDocument {
         "ttml", "xml" -> {
             var i = 0
             ttmlParagraph.replace(original) { m ->
+                // parse() drops empty paragraphs and ones whose times do not parse: keep the cues aligned with it.
+                val attrs = m.groupValues[1]
+                if (m.groupValues[2].trim().isBlank()) return@replace m.value
+                val begin = ttmlBegin.find(attrs)?.groupValues?.get(1)
+                val end = ttmlEnd.find(attrs)?.groupValues?.get(1)
+                val dur = ttmlDur.find(attrs)?.groupValues?.get(1)
+                val start = ttmlTime(begin)
+                val parses = start != null && (ttmlTime(end) != null || dur?.let { ttmlDuration(it) != null } == true)
+                if (!parses) return@replace m.value
                 val cue = cues.getOrNull(i++) ?: return@replace m.value
                 val text = restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind)
                 "<p${m.groupValues[1]}>$text</p>"
@@ -304,6 +328,9 @@ object SubtitleDocument {
             val lines = block.split('\n').toMutableList()
             val timingIndex = lines.indexOfFirst { it.contains(" --> ") }
             if (timingIndex < 0) return@joinToString block
+            // parseSrt() drops a block whose timing does not parse: leave it alone and keep the cues aligned.
+            val parses = srtTiming.find(lines[timingIndex])?.let { srtTime(it.groupValues[1]) != null && srtTime(it.groupValues[2]) != null } == true
+            if (!parses) return@joinToString block
             val cue = cues.getOrNull(cueIndex) ?: return@joinToString block
             val originalTiming = lines[timingIndex]
             val expectedTiming = formatSrtTiming(cue.startMs, cue.endMs, originalTiming)
@@ -334,5 +361,6 @@ object SubtitleDocument {
 
     private fun assTime(s: String): Long? = s.trim().split(':').let { p -> if (p.size != 3) null else ((p[0].toLongOrNull() ?: return null) * 3600000L + (p[1].toLongOrNull() ?: return null) * 60000L + ((p[2].substringBefore('.').toLongOrNull() ?: return null) * 1000L) + (p[2].substringAfter('.', "0").padEnd(2, '0').take(2).toLongOrNull() ?: 0L) * 10L) }
     private fun srtTime(s: String): Long? = webVttTime(s.replace(',', '.'))
-    private fun webVttTime(s: String): Long? { val p = s.replace(',', '.').split(':'); if (p.size !in 2..3) return null; val sec = p.last().toDoubleOrNull() ?: return null; val min = p[p.size-2].toLongOrNull() ?: return null; val h = if (p.size == 3) p[0].toLongOrNull() ?: return null else 0L; return h*3600000L + min*60000L + (sec*1000).toLong() }
+    // roundToLong, not toLong: 1.999 is 1.998999… as a Double, and truncating loses the millisecond.
+    private fun webVttTime(s: String): Long? { val p = s.replace(',', '.').split(':'); if (p.size !in 2..3) return null; val sec = p.last().toDoubleOrNull() ?: return null; val min = p[p.size-2].toLongOrNull() ?: return null; val h = if (p.size == 3) p[0].toLongOrNull() ?: return null else 0L; return h*3600000L + min*60000L + (sec*1000).roundToLong() }
 }

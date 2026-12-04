@@ -17,6 +17,7 @@ object ReAnimeParser {
     )
     private const val BASE_URL = "https://reanime.to"
     private const val ID_PREFIX = "reanime:"
+    private val slugNoise = Regex("[^a-z0-9]+")
 
     /** Parse the JSON returned by Re:ANIME's current API. */
     fun parseAnimeApi(json: String): List<Anime> {
@@ -102,24 +103,30 @@ object ReAnimeParser {
             .ifBlank { stringValue(item.opt("name")) }
         if (title.isBlank()) return null
 
-        val nativeTitle = firstNonBlank(
-            extractJapaneseTitle(titleValue),
-            extractJapaneseTitle(itemTitleValue),
-            firstString(
-                anime,
-                "title_native", "titleNative", "native_title",
-                "nativeTitle", "japanese_title", "japaneseTitle",
-                "japanese", "native"
-            ),
-            firstString(
-                item,
-                "title_native", "titleNative", "native_title",
-                "nativeTitle", "japanese_title", "japaneseTitle",
-                "japanese", "native"
-            ),
-            findJapaneseTitle(anime),
-            findJapaneseTitle(item)
-        ).orEmpty()
+        // Lazy: firstNonBlank(vararg) would walk the whole response tree (findJapaneseTitle) for every
+        // catalog item even when the direct fields already name the native title.
+        val nativeTitle = sequence {
+            yield(extractJapaneseTitle(titleValue))
+            yield(extractJapaneseTitle(itemTitleValue))
+            yield(
+                firstString(
+                    anime,
+                    "title_native", "titleNative", "native_title",
+                    "nativeTitle", "japanese_title", "japaneseTitle",
+                    "japanese", "native"
+                )
+            )
+            yield(
+                firstString(
+                    item,
+                    "title_native", "titleNative", "native_title",
+                    "nativeTitle", "japanese_title", "japaneseTitle",
+                    "japanese", "native"
+                )
+            )
+            yield(findJapaneseTitle(anime))
+            yield(findJapaneseTitle(item))
+        }.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
 
         // Keep provider IDs when Re:Anime exposes them. Different API builds
         // have used several spellings, so accept the common variants.
@@ -134,7 +141,7 @@ object ReAnimeParser {
 
         val finalSlug = slug ?: title
             .lowercase()
-            .replace(Regex("[^a-z0-9]+"), "-")
+            .replace(slugNoise, "-")
             .trim('-')
 
         val id = ID_PREFIX + finalSlug

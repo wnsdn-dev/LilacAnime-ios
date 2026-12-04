@@ -48,8 +48,9 @@ object SubtitleSync {
     // MARK: Times
 
     fun seconds(stamp: String): Double = stamp.trim().replace(',', '.').split(':').fold(0.0) { sum, part -> sum * 60 + (part.toDoubleOrNull() ?: 0.0) }
-    private val assCentiseconds = Regex(":(\\d+)$")
-    private fun assSeconds(stamp: String) = seconds(stamp.replace(assCentiseconds, ".$1"))
+    // An ASS stamp's centiseconds already read as a plain fraction (0:01:23.45 -> 83.45); rewriting a trailing
+    // ":cc" would corrupt a stamp without one (0:01:23 -> 1.23 instead of 83).
+    private fun assSeconds(stamp: String) = seconds(stamp)
     fun vttStamp(value: Double, separator: Char = '.'): String {
         val ms = max(0L, (value * 1000).roundToLong())
         return two(ms / 3600000) + ":" + two(ms / 60000 % 60) + ":" + two(ms / 1000 % 60) + separator + (ms % 1000).toString().padStart(3, '0')
@@ -425,13 +426,31 @@ object SubtitleSync {
         }
         if (invert) for (i in 0 until n) { re[i] /= n; im[i] /= n }
     }
+    /**
+     * A signal's forward FFT, padded for the correlation. A sync tries the same reference speech against many
+     * candidates (reaches, frame-rate scales, blocks): transforming it once instead of per try removes most of
+     * the FFT work, and each copy keeps the inverse pass from mutating the prepared transform.
+     */
+    private class FftReference(data: DoubleArray, other: Int) {
+        val size: Int
+        val re: DoubleArray
+        val im: DoubleArray
+        init {
+            var size = 1
+            while (size < data.size + other) size = size shl 1
+            this.size = size
+            re = DoubleArray(size); im = DoubleArray(size)
+            data.copyInto(re)
+            fft(re, im, false)
+        }
+    }
     /** The lag (in samples, the subtitle moved later) within ±[maxLag] where Σ reference[t + lag] · subtitle[t] is largest. */
-    private fun bestLag(reference: DoubleArray, subtitle: DoubleArray, maxLag: Int): Pair<Int, Double> {
-        var size = 1
-        while (size < reference.size + subtitle.size) size = size shl 1
-        val ar = DoubleArray(size); val ai = DoubleArray(size); val br = DoubleArray(size); val bi = DoubleArray(size)
-        reference.copyInto(ar); subtitle.copyInto(br)
-        fft(ar, ai, false); fft(br, bi, false)
+    private fun bestLag(reference: FftReference, subtitle: DoubleArray, maxLag: Int): Pair<Int, Double> {
+        val size = reference.size
+        val ar = reference.re.copyOf(); val ai = reference.im.copyOf()
+        val br = DoubleArray(size); val bi = DoubleArray(size)
+        subtitle.copyInto(br)
+        fft(br, bi, false)
         // reference · conj(subtitle): the cross-correlation, lag k at k (k ≥ 0) and size + k (k < 0).
         for (i in 0 until size) { val r = ar[i] * br[i] + ai[i] * bi[i]; val m = ai[i] * br[i] - ar[i] * bi[i]; ar[i] = r; ai[i] = m }
         fft(ar, ai, true)
@@ -454,10 +473,10 @@ object SubtitleSync {
         return (low + high) / 2 to score
     }
     /** One shift (and, with [frameRates], a scale) within ±[reach] s: null when the best is at the edge of where it looked. */
-    private fun align(reference: DoubleArray, cues: List<SyncCue>, reach: Double, frameRate: Boolean): Pair<Double, Double>? {
+    private fun align(reference: FftReference, referenceLength: Int, cues: List<SyncCue>, reach: Double, frameRate: Boolean): Pair<Double, Double>? {
         var found: Triple<Double, Double, Double>? = null
         for (scale in if (frameRate) listOf(1.0) + frameRates else listOf(1.0)) {
-            val (lag, score) = bestLag(reference, signal(cues, reference.size, scale), (reach * RATE).roundToInt())
+            val (lag, score) = bestLag(reference, signal(cues, referenceLength, scale), (reach * RATE).roundToInt())
             if (found == null || score > found.third) found = Triple(lag / RATE, scale, score)
         }
         val result = found ?: return null
@@ -482,7 +501,8 @@ object SubtitleSync {
             val from = max(0, (block.first().start * RATE).roundToInt() - 100); val until = min(reference.size, (block.maxOf { it.end } * RATE).roundToInt() + 100)
             if (until <= from) continue
             val window = max(0, from - lag); val windowEnd = min(reference.size, until + lag)
-            val local = bestLag(reference.copyOfRange(window, windowEnd), signalFor(block, window, until), lag).first / RATE
+            val slice = reference.copyOfRange(window, windowEnd)
+            val local = bestLag(FftReference(slice, slice.size), signalFor(block, window, until), lag).first / RATE
             val shift = (local * 100).roundToInt() / 100.0
             if (segments.isEmpty() || abs(shift - segments.last().shift) > 0.2) segments += SyncSegment(block.first().start, shift)
         }
@@ -517,20 +537,22 @@ object SubtitleSync {
         val length = ceil(listOf(duration, speech.maxOfOrNull { it.end } ?: 0.0, cues.maxOfOrNull { it.end } ?: 0.0).maxOrNull()!!) + 30
         val samples = (length * RATE).roundToInt()
         val signal = signal(speech, samples)
+        // One transform of the reference speech serves every candidate below (reaches, scales, the all-lines ask).
+        val referenceFft = FftReference(signal, samples)
         val candidates = mutableListOf(SyncCandidate("none", 0.0, 1.0, null, fitScore(cues, speech)))
         fun add(kind: String, offset: Double, scale: Double, segments: List<SyncSegment>?) {
             candidates += SyncCandidate(kind, offset, scale, segments, fitScore(cues, speech, mover(offset, scale, segments)))
         }
         if (cues.isNotEmpty() && speech.isNotEmpty()) {
-            for (reach in listOf(60.0, 300.0, length).filter { it <= length }.distinct()) align(signal, cues, reach, false)?.let { add("shift", it.first, 1.0, null) }
-            align(signal, all.ifEmpty { cues }, min(300.0, length), false)?.let { add("shift", it.first, 1.0, null) }
+            for (reach in listOf(60.0, 300.0, length).filter { it <= length }.distinct()) align(referenceFft, samples, cues, reach, false)?.let { add("shift", it.first, 1.0, null) }
+            align(referenceFft, samples, all.ifEmpty { cues }, min(300.0, length), false)?.let { add("shift", it.first, 1.0, null) }
             for (reach in listOf(150.0, 300.0).filter { it <= length }) {
-                val global = align(signal, cues, reach, false) ?: continue
+                val global = align(referenceFft, samples, cues, reach, false) ?: continue
                 val segments = splitAlign(signal, cues, reach)
                 val kept = if (segments.size > 1) keptSegments(segments, cues, if (byTrack) null else chapters) { fitScore(cues, speech, mover(0.0, 1.0, it)) } else null
                 if (kept != null && kept.size > 1) add("segments", global.first, 1.0, kept)
             }
-            if (byTrack) align(signal, cues, min(150.0, length), true)?.let { add("frame-rate", it.first, it.second, null) }
+            if (byTrack) align(referenceFft, samples, cues, min(150.0, length), true)?.let { add("frame-rate", it.first, it.second, null) }
             // Against a site track, the shifts found directly along the episode (alignedParts), one candidate per penalty.
             if (byTrack) for (parts in alignedParts(cues, speech, reach = min(300.0, length))) {
                 if (parts.size == 1) { add("aligned", parts[0].shift, 1.0, null); continue }
