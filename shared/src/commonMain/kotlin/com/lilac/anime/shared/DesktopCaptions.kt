@@ -28,12 +28,16 @@ object DesktopCaptions {
     private val englishSpeaker = Regex("^[A-Z][A-Z0-9 .'-]{0,20}:\\s+")
     private val separators = Regex("[\\s、。，,.!！?？…‥~～〜・-]+")
     private val letter = Regex("\\p{L}")
+    // Compiled once: drop runs these on every word and line of every cue translated.
+    private val whitespace = Regex("\\s+")
+    private val prolongedSound = Regex("[ーっッ]")
+    private val repeatedSpaces = Regex("\\s{2,}")
 
     private fun captionLabel(inside: String): Boolean {
         val value = inside.trim()
         if (value.isEmpty() || marks.containsMatchIn(value)) return false
         if (nameOnly.containsMatchIn(value) || soundWord.containsMatchIn(value)) return true
-        return !japanese.containsMatchIn(value) && value.split(Regex("\\s+")).size <= 3
+        return !japanese.containsMatchIn(value) && value.split(whitespace).size <= 3
     }
 
     // A line the patterns cannot read is translated as it is (a Kotlin exception would end the app on iOS).
@@ -43,9 +47,9 @@ object DesktopCaptions {
         var value = leadingLabel.replaceFirst(line.trim()) { if (marks.containsMatchIn(it.groupValues[1])) it.value else "" }
         value = label.replace(value) { if (captionLabel(it.groupValues[1])) " " else it.value }.trim()
         value = englishSpeaker.replaceFirst(japaneseSpeaker.replaceFirst(value, ""), "").trim()
-        val words = value.split(separators).map { it.replace(Regex("[ーっッ]"), "") }.filter { it.isNotEmpty() }
+        val words = value.split(separators).map { it.replace(prolongedSound, "") }.filter { it.isNotEmpty() }
         if (words.isNotEmpty() && words.all { vocal.matches(it) } || !letter.containsMatchIn(value)) null
-        else value.replace(Regex("\\s{2,}"), " ")
+        else value.replace(repeatedSpaces, " ")
     }.filter { it.isNotEmpty() }.joinToString("\n")
 }
 

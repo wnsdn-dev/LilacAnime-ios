@@ -48,7 +48,8 @@ object SubtitleSync {
     // MARK: Times
 
     fun seconds(stamp: String): Double = stamp.trim().replace(',', '.').split(':').fold(0.0) { sum, part -> sum * 60 + (part.toDoubleOrNull() ?: 0.0) }
-    private fun assSeconds(stamp: String) = seconds(stamp.replace(Regex(":(\\d+)$"), ".$1"))
+    private val assCentiseconds = Regex(":(\\d+)$")
+    private fun assSeconds(stamp: String) = seconds(stamp.replace(assCentiseconds, ".$1"))
     fun vttStamp(value: Double, separator: Char = '.'): String {
         val ms = max(0L, (value * 1000).roundToLong())
         return two(ms / 3600000) + ":" + two(ms / 60000 % 60) + ":" + two(ms / 1000 % 60) + separator + (ms % 1000).toString().padStart(3, '0')
@@ -116,11 +117,18 @@ object SubtitleSync {
      * and signs at the top ({\an8}) are on screen while nobody talks; they are left out (all lines are kept when that would
      * leave fewer than 20, or under a third of them).
      */
+    // Compiled once: dialogueCues runs these on every line of every subtitle a sync checks.
+    private val htmlTag = Regex("<[^>]*>")
+    private val assTag = Regex("\\{[^}]*\\}")
+    private val assOverrideTag = Regex("\\{\\\\[^}]*\\}")
+    private val hardBreak = Regex("\\\\[Nn]")
+    private val positionedLine = Regex("\\{\\\\an[789]\\}")
+    private val songMark = Regex("[♪♫]")
     fun dialogueCues(content: String, extension: String): List<SyncCue> {
         val cues = SubtitleDocument.parse(content, extension.lowercase()).filter { it.endMs > it.startMs }
         val dialogue = cues.filter { cue ->
-            val plain = cue.text.replace(Regex("<[^>]*>"), "").replace(Regex("\\{\\\\[^}]*\\}"), "").replace(Regex("\\\\[Nn]"), "\n")
-            !Regex("\\{\\\\an[789]\\}").containsMatchIn(cue.text) && !Regex("[♪♫]").containsMatchIn(plain) && DesktopCaptions.drop(plain).isNotEmpty()
+            val plain = cue.text.replace(htmlTag, "").replace(assOverrideTag, "").replace(hardBreak, "\n")
+            !positionedLine.containsMatchIn(cue.text) && !songMark.containsMatchIn(plain) && DesktopCaptions.drop(plain).isNotEmpty()
         }
         val use = if (dialogue.size >= 20 && dialogue.size >= cues.size / 3.0) dialogue else cues
         return use.map { SyncCue(it.startMs / 1000.0, it.endMs / 1000.0) }.sortedBy { it.start }
@@ -170,7 +178,7 @@ object SubtitleSync {
                 when (names[i]) { "style" -> style = value; "start" -> start = value; "end" -> end = value; "text" -> words = value }
             }
             val from0 = assSeconds(start); val to = assSeconds(end)
-            val plain = words.replace(Regex("\\{[^}]*\\}"), "").replace(Regex("\\\\[Nn]"), " ").replace("\\h", " ").trim()
+            val plain = words.replace(assTag, "").replace(hardBreak, " ").replace("\\h", " ").trim()
             if (to > from0) rows.add(AssRow(style, from0, to, words, plain))
         }
         return Array(rows.size) { rows[it] }
