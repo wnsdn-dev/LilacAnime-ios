@@ -78,18 +78,28 @@ enum HLSData {
             let heard: Heard
             var data = Data()
             var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
+            // Kept even when the task ends before run's continuation exists: playback cancels ranges during startup,
+            // and a completion discarded for lack of a continuation would leave the range group waiting forever.
+            var outcome: Result<(Data, HTTPURLResponse), Error>?
             init(heard: Heard) { self.heard = heard }
         }
         // Keyed by the task itself: taskIdentifier is only unique within its session, and the pool's
         // sessions number their tasks identically, so concurrent ranges in different sessions collide.
         private let lock = NSLock()
         private var pending: [ObjectIdentifier: Pending] = [:]
+        private func deliver(_ state: Pending) {
+            lock.lock()
+            guard let outcome = state.outcome, let continuation = state.continuation else { lock.unlock(); return }
+            state.continuation = nil
+            lock.unlock()
+            continuation.resume(with: outcome)
+        }
         func run(_ task: URLSessionDataTask, heard: Heard) async throws -> (Data, HTTPURLResponse) {
             let state = Pending(heard: heard)
             lock.lock(); pending[ObjectIdentifier(task)] = state; lock.unlock()
             return try await withCheckedThrowingContinuation { continuation in
-                lock.lock(); state.continuation = continuation; lock.unlock()
-                task.resume()
+                lock.lock(); state.continuation = continuation; let done = state.outcome != nil; lock.unlock()
+                if done { deliver(state) } else { task.resume() }
             }
         }
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
@@ -107,16 +117,12 @@ enum HLSData {
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
             lock.lock()
             guard let state = pending.removeValue(forKey: ObjectIdentifier(task)) else { lock.unlock(); return }
-            let continuation = state.continuation
-            state.continuation = nil
             let data = state.data
+            if let error { state.outcome = .failure(error) }
+            else if let http = task.response as? HTTPURLResponse, (200..<300).contains(http.statusCode) { state.outcome = .success((data, http)) }
+            else { state.outcome = .failure(SubtitleFiles.failure("영상 요청 실패")) }
             lock.unlock()
-            guard let continuation else { return }
-            if let error { continuation.resume(throwing: error); return }
-            guard let http = task.response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                continuation.resume(throwing: SubtitleFiles.failure("영상 요청 실패")); return
-            }
-            continuation.resume(returning: (data, http))
+            deliver(state)
         }
     }
     /// A range read as it arrives, so a request that has gone quiet can be told from a slow one still receiving.

@@ -131,6 +131,21 @@ final class HLSDataTests: XCTestCase {
         let (data, _) = try await HLSData.mediaSegment(url, stream: stream)
         XCTAssertEqual(data, bytes)
     }
+    /// A cancel that lands while a range request is still starting must still finish it: the completion kept in the
+    /// delegate is delivered once the continuation arrives, instead of leaving the range group waiting forever.
+    func testMediaSegmentCancelledAtStartDoesNotWaitForever() async throws {
+        var bytes = Data(count: 1_000_000)
+        for index in bytes.indices { bytes[index] = index % 188 == 0 ? 71 : UInt8((index * 31 + index / 256) % 256) }
+        let server = try await RangeServer(body: bytes)
+        defer { server.stop() }
+        let url = URL(string: "http://127.0.0.1:\(server.port)/seg.bin")!
+        let stream = ResolvedStream(label: "test", url: url, referer: "", headers: [:])
+        for _ in 0..<20 {
+            let task = Task { try await HLSData.mediaSegment(url, stream: stream) }
+            task.cancel()
+            _ = try? await task.value
+        }
+    }
     func testFlixImageSegmentsAreDownloadedAsTransportStreamFiles() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
