@@ -2,6 +2,29 @@ package com.lilac.anime.shared.ported
 import com.lilac.anime.shared.compat.*
 object SubtitleDocument {
     data class Cue(val startMs: Long, val endMs: Long, val text: String, val raw: String, val kind: String, val index: Int)
+    // Compiled once: parsing and translation run these on every block, line or cue of a file.
+    private val blankLines = Regex("\n{2,}")
+    private val srtTiming = Regex("(\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{3})\\s*-->\\s*(\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{3})")
+    private val vttTiming = Regex("(\\d{2}:\\d{2}(?::\\d{2})?[.,]\\d{3})\\s*-->\\s*(\\d{2}:\\d{2}(?::\\d{2})?[.,]\\d{3})")
+    private val subLine = Regex("^\\s*\\{(\\d+)\\}\\{(\\d+)\\}(.*)$")
+    private val mpl2Line = Regex("^\\s*\\[(\\d+)\\]\\s*\\[(\\d+)\\]\\s*(.*)$")
+    private val ttmlParagraph = Regex("(?is)<p\\b([^>]*)>(.*?)</p>")
+    private val ttmlBegin = Regex("(?i)\\bbegin\\s*=\\s*[\\\"']([^\\\"']+)")
+    private val ttmlEnd = Regex("(?i)\\bend\\s*=\\s*[\\\"']([^\\\"']+)")
+    private val ttmlDur = Regex("(?i)\\bdur\\s*=\\s*[\\\"']([^\\\"']+)")
+    private val ttmlClock = Regex("\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?")
+    private val ttmlMs = Regex("\\d+(?:\\.\\d+)?ms")
+    private val ttmlSeconds = Regex("\\d+(?:\\.\\d+)?s")
+    private val assDrawing = Regex("\\{[^}]*\\\\p[1-9][^}]*\\}[^{]*")
+    private val htmlBreak = Regex("(?i)<br\\s*/?>")
+    private val assBlockTag = Regex("(?s)\\{[^}]*\\}")
+    private val htmlAnyTag = Regex("(?is)<[^>]+>")
+    private val hardBreak = Regex("\\\\[Nn]")
+    private val nonbreakingSpace = Regex("(?i)&(?:amp;)?nbsp;?")
+    private val smiSync = Regex("(?is)<SYNC\\s+Start\\s*=\\s*(\\d+)\\s*>(.*?)(?=<SYNC\\s+Start|</BODY>|</SAMI>)")
+    private val smiSyncTag = Regex("(?is)<SYNC\\s+Start\\s*=\\s*\\d+\\s*>")
+    private val subTimingHead = Regex("""^(\s*\{\d+\}\{\d+\}\s*).*$""")
+    private val mpl2TimingHead = Regex("""^(\s*\[\d+\]\s*\[\d+\]\s*).*$""")
     private fun parseByContent(c: String): List<Cue> {
         val normalized = c.trimStart()
         return when {
@@ -38,20 +61,21 @@ object SubtitleDocument {
     fun modelText(text: String, kind: String): String {
         var value = text.replace("\r\n", "\n").replace('\r', '\n')
         // desktop assToVtt: an ASS drawing ({\p1}m 0 0 l …) is a shape, not words; srtToVtt: <br> is a line break.
-        value = value.replace(Regex("\\{[^}]*\\\\p[1-9][^}]*\\}[^{]*"), "")
-        value = value.replace(Regex("(?i)<br\\s*/?>"), "\n")
-        value = value.replace(Regex("(?s)\\{[^}]*\\}"), "")
-        value = value.replace(Regex("(?is)<[^>]+>"), "")
-        value = value.replace(Regex("\\\\[Nn]"), "\n").replace("\\h", " ")
+        value = value.replace(assDrawing, "")
+        value = value.replace(htmlBreak, "\n")
+        value = value.replace(assBlockTag, "")
+        value = value.replace(htmlAnyTag, "")
+        value = value.replace(hardBreak, "\n").replace("\\h", " ")
         // An SMI-made line of only &nbsp; clears the screen: it is not words to translate.
-        value = value.replace(Regex("(?i)&(?:amp;)?nbsp;?"), " ")
+        value = value.replace(nonbreakingSpace, " ")
         return value.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     private fun restoreTags(original: String, translated: String, kind: String): String {
         var text = translated.replace("\r\n", "\n").replace('\r', '\n').replace("\\N", "\n")
         if (kind == "sub" || kind == "mpl2") return text.replace("\n", "|")
-        val regex = if (kind == "ass") Regex("""\{[^}]*\}""") else Regex("(?is)<[^>]+>")
+        // [^}] already spans line breaks, so the ASS pattern needs no DOTALL flag of its own.
+        val regex = if (kind == "ass") assBlockTag else htmlAnyTag
         val source = original.replace("\\N", "\n")
         val plainLength = regex.replace(source, "").length
         val insertions = linkedMapOf<Int, MutableList<String>>()
@@ -95,12 +119,12 @@ object SubtitleDocument {
     }
 
     private fun parseSrt(c: String): List<Cue> {
-        val blocks = c.replace("\r\n", "\n").split(Regex("\n{2,}"))
+        val blocks = c.replace("\r\n", "\n").split(blankLines)
         var idx = 0
         return blocks.mapNotNull { block ->
             val lines = block.lines().filter { it.isNotBlank() }
             val timeLine = lines.firstOrNull { it.contains(" --> ") } ?: return@mapNotNull null
-            val m = Regex("(\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{3})\\s*-->\\s*(\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{3})").find(timeLine) ?: return@mapNotNull null
+            val m = srtTiming.find(timeLine) ?: return@mapNotNull null
             val start = srtTime(m.groupValues[1]) ?: return@mapNotNull null
             val end = srtTime(m.groupValues[2]) ?: return@mapNotNull null
             val text = lines.drop(lines.indexOf(timeLine) + 1).joinToString("\n").trim()
@@ -109,12 +133,12 @@ object SubtitleDocument {
     }
 
     private fun parseVtt(c: String): List<Cue> {
-        val blocks = c.replace("\r\n", "\n").split(Regex("\n{2,}"))
+        val blocks = c.replace("\r\n", "\n").split(blankLines)
         var idx = 0
         return blocks.mapNotNull { block ->
             val lines = block.lines().filter { it.isNotBlank() }
             val timeLine = lines.firstOrNull { it.contains(" --> ") } ?: return@mapNotNull null
-            val m = Regex("(\\d{2}:\\d{2}(?::\\d{2})?[.,]\\d{3})\\s*-->\\s*(\\d{2}:\\d{2}(?::\\d{2})?[.,]\\d{3})").find(timeLine) ?: return@mapNotNull null
+            val m = vttTiming.find(timeLine) ?: return@mapNotNull null
             val start = webVttTime(m.groupValues[1]) ?: return@mapNotNull null
             val end = webVttTime(m.groupValues[2]) ?: return@mapNotNull null
             val text = lines.drop(lines.indexOf(timeLine) + 1).joinToString("\n").trim()
@@ -123,7 +147,7 @@ object SubtitleDocument {
     }
 
     private fun parseSmi(c: String): List<Cue> {
-        val regex = Regex("(?is)<SYNC\\s+Start\\s*=\\s*(\\d+)\\s*>(.*?)(?=<SYNC\\s+Start|</BODY>|</SAMI>)")
+        val regex = smiSync
         val matches = regex.findAll(c).toList()
         return matches.mapIndexed { i, m ->
             val start = m.groupValues[1].toLongOrNull() ?: 0L
@@ -134,7 +158,7 @@ object SubtitleDocument {
     }
 
     private fun parseSbv(c: String): List<Cue> {
-        val blocks = c.replace("\r\n", "\n").split(Regex("\n{2,}"))
+        val blocks = c.replace("\r\n", "\n").split(blankLines)
         var idx = 0
         return blocks.mapNotNull { block ->
             val lines = block.lines().filter { it.isNotBlank() }
@@ -147,7 +171,7 @@ object SubtitleDocument {
     }
 
     private fun parseSub(c: String): List<Cue> {
-        val regex = Regex("^\\s*\\{(\\d+)\\}\\{(\\d+)\\}(.*)$")
+        val regex = subLine
         val raw = c.lineSequence().mapIndexedNotNull { index, line ->
             regex.find(line)?.let { Triple(index, line, it) }
         }.toList()
@@ -166,20 +190,20 @@ object SubtitleDocument {
     }
 
     private fun parseMpl2(c: String): List<Cue> = c.lineSequence().mapIndexedNotNull { idx, line ->
-        val m = Regex("^\\s*\\[(\\d+)\\]\\s*\\[(\\d+)\\]\\s*(.*)$").find(line) ?: return@mapIndexedNotNull null
+        val m = mpl2Line.find(line) ?: return@mapIndexedNotNull null
         val start = m.groupValues[1].toLongOrNull()?.times(100L) ?: return@mapIndexedNotNull null
         val end = m.groupValues[2].toLongOrNull()?.times(100L) ?: return@mapIndexedNotNull null
         Cue(start, end, m.groupValues[3].replace("|", "\\n").trim(), line, "mpl2", idx)
     }.toList()
 
     private fun parseTtml(c: String): List<Cue> {
-        val regex = Regex("(?is)<p\\b([^>]*)>(.*?)</p>")
+        val regex = ttmlParagraph
         return regex.findAll(c).mapIndexedNotNull { idx, m ->
             val attrs = m.groupValues[1]
             val body = m.groupValues[2]
-            val begin = Regex("(?i)\\bbegin\\s*=\\s*[\\\"']([^\\\"']+)").find(attrs)?.groupValues?.get(1)
-            val end = Regex("(?i)\\bend\\s*=\\s*[\\\"']([^\\\"']+)").find(attrs)?.groupValues?.get(1)
-            val dur = Regex("(?i)\\bdur\\s*=\\s*[\\\"']([^\\\"']+)").find(attrs)?.groupValues?.get(1)
+            val begin = ttmlBegin.find(attrs)?.groupValues?.get(1)
+            val end = ttmlEnd.find(attrs)?.groupValues?.get(1)
+            val dur = ttmlDur.find(attrs)?.groupValues?.get(1)
             val start = ttmlTime(begin) ?: return@mapIndexedNotNull null
             val finish = ttmlTime(end) ?: dur?.let { start + (ttmlDuration(it) ?: return@mapIndexedNotNull null) } ?: return@mapIndexedNotNull null
             val text = body.trim()
@@ -190,9 +214,9 @@ object SubtitleDocument {
 
     private fun ttmlTime(s: String?): Long? {
         val v = s?.trim() ?: return null
-        if (v.matches(Regex("\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?"))) return webVttTime(v)
-        if (v.matches(Regex("\\d+(?:\\.\\d+)?ms"))) return v.removeSuffix("ms").toDoubleOrNull()?.toLong()
-        if (v.matches(Regex("\\d+(?:\\.\\d+)?s"))) return v.removeSuffix("s").toDoubleOrNull()?.times(1000)?.toLong()
+        if (v.matches(ttmlClock)) return webVttTime(v)
+        if (v.matches(ttmlMs)) return v.removeSuffix("ms").toDoubleOrNull()?.toLong()
+        if (v.matches(ttmlSeconds)) return v.removeSuffix("s").toDoubleOrNull()?.times(1000)?.toLong()
         return null
     }
 
@@ -218,7 +242,7 @@ object SubtitleDocument {
         }
         "srt" -> renderSrtPreservingTiming(original, cues, translated)
         "vtt" -> {
-            val blocks = original.replace("\r\n", "\n").split(Regex("\n{2,}"))
+            val blocks = original.replace("\r\n", "\n").split(blankLines)
             var i = 0
             blocks.joinToString("\n\n") { block ->
                 val cue = cues.getOrNull(i) ?: return@joinToString block
@@ -229,7 +253,7 @@ object SubtitleDocument {
             }
         }
         "sbv" -> {
-            val blocks = original.replace("\r\n", "\n").split(Regex("\n{2,}"))
+            val blocks = original.replace("\r\n", "\n").split(blankLines)
             var i = 0
             blocks.joinToString("\n\n") { block ->
                 val cue = cues.getOrNull(i) ?: return@joinToString block
@@ -241,10 +265,10 @@ object SubtitleDocument {
         }
         "smi", "sami" -> {
             var i = 0
-            Regex("(?is)<SYNC\\s+Start\\s*=\\s*(\\d+)\\s*>(.*?)(?=<SYNC\\s+Start|</BODY>|</SAMI>)").replace(original) { m ->
+            smiSync.replace(original) { m ->
                 val cue = cues.getOrNull(i++) ?: return@replace m.value
                 val text = restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind)
-                val tag = Regex("(?is)<SYNC\\s+Start\\s*=\\s*\\d+\\s*>").find(m.value)?.value ?: ""
+                val tag = smiSyncTag.find(m.value)?.value ?: ""
                 "$tag$text"
             }
         }
@@ -255,15 +279,14 @@ object SubtitleDocument {
                 if (index < 0) line else {
                     val cue = remaining.removeAt(index)
                     val text = restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind)
-                    val regex = if (ext == "sub") Regex("""^(\s*\{\d+\}\{\d+\}\s*).*$""")
-                                else Regex("""^(\s*\[\d+\]\s*\[\d+\]\s*).*$""")
+                    val regex = if (ext == "sub") subTimingHead else mpl2TimingHead
                     regex.replace(line) { it.groupValues[1] + text }
                 }
             }.joinToString("\n")
         }
         "ttml", "xml" -> {
             var i = 0
-            Regex("(?is)<p\\b([^>]*)>(.*?)</p>").replace(original) { m ->
+            ttmlParagraph.replace(original) { m ->
                 val cue = cues.getOrNull(i++) ?: return@replace m.value
                 val text = restoreTags(cue.text, translated[cue.index] ?: cue.text, cue.kind)
                 "<p${m.groupValues[1]}>$text</p>"
@@ -275,7 +298,7 @@ object SubtitleDocument {
 
     private fun renderSrtPreservingTiming(original: String, cues: List<Cue>, translated: Array<String?>): String {
         val normalized = original.replace("\r\n", "\n").replace('\r', '\n')
-        val blocks = normalized.split(Regex("\n{2,}"))
+        val blocks = normalized.split(blankLines)
         var cueIndex = 0
         return blocks.joinToString("\n\n") { block ->
             val lines = block.split('\n').toMutableList()

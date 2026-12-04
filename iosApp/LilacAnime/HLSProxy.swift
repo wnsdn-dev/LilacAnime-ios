@@ -35,7 +35,7 @@ enum HLSData {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpMaximumConnectionsPerHost = 8
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: ChunkedFetch.shared, delegateQueue: nil)
     }
     private static let turn = SessionTurn()
     private final class SessionTurn: @unchecked Sendable {
@@ -69,20 +69,69 @@ enum HLSData {
         var quiet: TimeInterval { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(at) }
         var done: Bool { lock.lock(); defer { lock.unlock() }; return over }
     }
+    /// Ranges arrive as whole buffers through the sessions' delegate. Reading them one byte at a time
+    /// (URLSession.AsyncBytes) spent a half-MB range on half a million async steps: a segment's CPU cost rivalled its
+    /// network time, worst right after a seek when six ranges run at once.
+    private final class ChunkedFetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        static let shared = ChunkedFetch()
+        private final class Pending {
+            let heard: Heard
+            var data = Data()
+            var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
+            // Kept even when the task ends before run's continuation exists: playback cancels ranges during startup,
+            // and a completion discarded for lack of a continuation would leave the range group waiting forever.
+            var outcome: Result<(Data, HTTPURLResponse), Error>?
+            init(heard: Heard) { self.heard = heard }
+        }
+        // Keyed by the task itself: taskIdentifier is only unique within its session, and the pool's
+        // sessions number their tasks identically, so concurrent ranges in different sessions collide.
+        private let lock = NSLock()
+        private var pending: [ObjectIdentifier: Pending] = [:]
+        private func deliver(_ state: Pending) {
+            lock.lock()
+            guard let outcome = state.outcome, let continuation = state.continuation else { lock.unlock(); return }
+            state.continuation = nil
+            lock.unlock()
+            continuation.resume(with: outcome)
+        }
+        func run(_ task: URLSessionDataTask, heard: Heard) async throws -> (Data, HTTPURLResponse) {
+            let state = Pending(heard: heard)
+            lock.lock(); pending[ObjectIdentifier(task)] = state; lock.unlock()
+            return try await withCheckedThrowingContinuation { continuation in
+                lock.lock(); state.continuation = continuation; let done = state.outcome != nil; lock.unlock()
+                if done { deliver(state) } else { task.resume() }
+            }
+        }
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            lock.lock(); let state = pending[ObjectIdentifier(dataTask)]; lock.unlock()
+            state?.heard.touch()
+            completionHandler(.allow)
+        }
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            lock.lock()
+            guard let state = pending[ObjectIdentifier(dataTask)] else { lock.unlock(); return }
+            state.data.append(data)
+            lock.unlock()
+            state.heard.touch()
+        }
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            lock.lock()
+            guard let state = pending.removeValue(forKey: ObjectIdentifier(task)) else { lock.unlock(); return }
+            let data = state.data
+            if let error { state.outcome = .failure(error) }
+            else if let http = task.response as? HTTPURLResponse, (200..<300).contains(http.statusCode) { state.outcome = .success((data, http)) }
+            else { state.outcome = .failure(SubtitleFiles.failure("영상 요청 실패")) }
+            lock.unlock()
+            deliver(state)
+        }
+    }
     /// A range read as it arrives, so a request that has gone quiet can be told from a slow one still receiving.
     private static func watchedFetch(_ url: URL, stream: ResolvedStream, range: String, heard: Heard) async throws -> (Data, HTTPURLResponse) {
         defer { heard.finish() }
-        let (bytes, response) = try await session().bytes(for: request(url, stream: stream, range: range))
-        heard.touch()
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw SubtitleFiles.failure("영상 요청 실패") }
-        var data = Data(), chunk: [UInt8] = []
-        chunk.reserveCapacity(16384)
-        for try await byte in bytes {
-            chunk.append(byte)
-            if chunk.count == 16384 { data.append(contentsOf: chunk); chunk.removeAll(keepingCapacity: true); heard.touch() }
-        }
-        data.append(contentsOf: chunk)
-        return (data, http)
+        let task = session().dataTask(with: request(url, stream: stream, range: range))
+        return try await withTaskCancellationHandler {
+            try await ChunkedFetch.shared.run(task, heard: heard)
+        } onCancel: { task.cancel() }
     }
     /// AES-128 segments must reach the HLS decoder byte-for-byte, even if named .png or .ts.
     static func encryptedSegments(_ text: String, base: URL) -> Set<URL> {

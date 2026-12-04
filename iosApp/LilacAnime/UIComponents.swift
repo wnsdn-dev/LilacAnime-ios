@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import LilacShared
 
 /// The desktop app's palette (styles.css :root and body.light, ott.css): one set for dark, one for light.
@@ -80,6 +81,58 @@ extension VerticalAlignment {
     static let posterFocus = VerticalAlignment(PosterFocus.self)
 }
 extension Alignment { static let posterFocus = Alignment(horizontal: .center, vertical: .posterFocus) }
+/// Posters and banners decoded once, at the size they are shown. AsyncImage kept each poster at its full resolution
+/// and decoded it again every time its view was remade; in the catalog grid that is a multi-megapixel bitmap per card,
+/// refetched and redecoded on every scroll.
+final class PosterImageStore {
+    static let shared = PosterImageStore()
+    private let cache = NSCache<NSString, UIImage>()
+    private let lock = NSLock()
+    private var inflight: [String: Task<UIImage?, Never>] = [:]
+    private init() { cache.countLimit = 150; cache.totalCostLimit = 96_000_000 }
+    /// Decodes share one cache entry when their targets fall in the same 128 px bucket.
+    static func target(_ size: CGSize, scale: CGFloat) -> Int {
+        let pixel = Int((max(size.width, size.height) * scale / 128).rounded(.up)) * 128
+        return min(1920, max(128, pixel))
+    }
+    private static func key(_ url: String, _ maxPixel: Int) -> String { "\(maxPixel)#\(url)" }
+    func cached(_ url: String, maxPixel: Int) -> UIImage? { cache.object(forKey: Self.key(url, maxPixel) as NSString) }
+    func image(_ url: String, maxPixel: Int) async -> UIImage? {
+        let key = Self.key(url, maxPixel)
+        if let found = cache.object(forKey: key as NSString) { return found }
+        lock.lock()
+        if let task = inflight[key] { lock.unlock(); return await task.value }
+        let task = Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let data = await Self.fetch(url) else { return nil }
+            return Self.decode(data, maxPixel: maxPixel)
+        }
+        inflight[key] = task
+        lock.unlock()
+        let image = await task.value
+        lock.lock(); inflight[key] = nil; lock.unlock()
+        if let image { cache.setObject(image, forKey: key as NSString, cost: image.cgImage.map { $0.width * $0.height * 4 } ?? 0) }
+        return image
+    }
+    private static func fetch(_ url: String) async -> Data? {
+        guard let address = URL(string: url) else { return nil }
+        if address.isFileURL { return try? Data(contentsOf: address) }
+        guard ["http", "https"].contains(address.scheme ?? "") else { return nil }
+        guard let result = try? await URLSession.shared.data(from: address), ((result.1 as? HTTPURLResponse)?.statusCode ?? 200) < 300 else { return nil }
+        return result.0
+    }
+    /// ImageIO renders the bitmap at the target size while decoding: no full-size bitmap is ever held.
+    private static func decode(_ data: Data, maxPixel: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: thumbnail)
+    }
+}
 struct AnimeArtwork: View {
     let url: String
     var width: CGFloat? = nil
@@ -87,18 +140,24 @@ struct AnimeArtwork: View {
     var alignment: Alignment = .center
     /// A picture already loaded (TitleArtworkStore), shown at once instead of being fetched again.
     var preloaded: UIImage? = nil
+    @Environment(\.displayScale) private var displayScale
+    @State private var loaded: UIImage?
+    /// What [loaded] was decoded for: a new url or size restarts the task, but the state survives it.
+    @State private var loadedKey: String?
     var body: some View {
         GeometryReader { geometry in
+            let key = "\(url)|\(Int(geometry.size.width))x\(Int(geometry.size.height))"
             ZStack {
                 LilacStyle.card2
-                if let preloaded {
-                    Image(uiImage: preloaded).resizable().scaledToFill()
-                } else if let file = URL(string: url), file.isFileURL, let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
+                if let image = preloaded ?? (loadedKey == key ? loaded : nil) ?? PosterImageStore.shared.cached(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale)) {
                     Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    AsyncImage(url: URL(string: url)) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: alignment).clipped()
+            .task(id: key) {
+                guard preloaded == nil, loadedKey != key, geometry.size.width > 0 else { return }
+                loaded = await PosterImageStore.shared.image(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale))
+                loadedKey = key
+            }
         }.frame(width: width, height: height).clipped().accessibilityHidden(true)
     }
 }
