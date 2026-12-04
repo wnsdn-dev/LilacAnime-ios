@@ -114,7 +114,7 @@ final class PosterImageStore {
         return image
     }
     private static func fetch(_ url: String) async -> Data? {
-        guard let address = URL(string: url) else { return nil }
+        guard let address = URL(string: Ohli24Host.shared.live(url: url)) else { return nil }
         if address.isFileURL { return try? Data(contentsOf: address) }
         guard ["http", "https"].contains(address.scheme ?? "") else { return nil }
         guard let result = try? await URLSession.shared.data(from: address), ((result.1 as? HTTPURLResponse)?.statusCode ?? 200) < 300 else { return nil }
