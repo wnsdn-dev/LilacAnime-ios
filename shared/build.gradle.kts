@@ -1,6 +1,6 @@
 import com.android.build.gradle.LibraryExtension
 plugins { kotlin("multiplatform"); kotlin("plugin.serialization") }
-val includeAndroid = providers.gradleProperty("includeAndroid").orNull == "true" || providers.gradleProperty("includeLegacyAndroid").orNull == "true"
+val includeAndroid = providers.gradleProperty("includeAndroid").orNull == "true"
 if (includeAndroid) apply(plugin = "com.android.library")
 kotlin {
     jvm()

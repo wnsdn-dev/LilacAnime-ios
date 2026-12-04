@@ -14,8 +14,7 @@ class ReleaseVersionTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         scripts = self.root / "iosApp/scripts"
         scripts.mkdir(parents=True)
-        (self.root / "app").mkdir()
-        (self.root / "app/module.toml").write_text('versionName = "0.4.0"\nversionCode = 30\n')
+        (self.root / "iosApp/baseline.txt").write_text("30\n")
         (self.root / "iosApp/revision.txt").write_text("9\n")
         (self.root / "iosApp/version.txt").write_text("0.4.0\n")
         self.project = self.root / "iosApp/project.yml"

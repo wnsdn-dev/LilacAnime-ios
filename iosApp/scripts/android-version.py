@@ -13,11 +13,12 @@ parser.add_argument("--release-tag")
 parser.add_argument("--app", type=Path)
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
-module = (root / "app/module.toml").read_text(encoding="utf-8")
+# The Android versionCode the iOS build numbers descend from, kept after the legacy Android module was retired.
+baseline = int((root / "iosApp/baseline.txt").read_text().strip())
 version = (root / "iosApp/version.txt").read_text().strip()
 if not re.fullmatch(r"\d+\.\d+\.\d+", version):
     raise SystemExit("iosApp/version.txt must contain a three-part iOS app version")
-build = re.search(r"^versionCode\s*=\s*(\d+)", module, re.M).group(1)
+build = str(baseline)
 revision = int((root / "iosApp/revision.txt").read_text().strip())
 build = str(int(build) + revision)
 # Tags and release titles carry only the app version (v0.4.6); the revision only raises the build number.

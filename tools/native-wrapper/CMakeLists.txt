@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(LLAMA_ROOT "" CACHE PATH "llama.cpp checkout")
 
 add_library(lilac_local_ai_jni SHARED
-    "${CMAKE_CURRENT_LIST_DIR}/../../app/src/main/cpp/lilac_local_ai/lilac_local_ai_jni.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/lilac_local_ai_jni.cpp"
 )
 
 target_include_directories(lilac_local_ai_jni PRIVATE

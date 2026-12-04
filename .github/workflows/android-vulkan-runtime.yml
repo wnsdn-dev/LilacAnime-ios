@@ -3,7 +3,7 @@ name: Android Vulkan runtime pack
 on:
   push:
     branches: ['android-vulkan-runtime']
-    paths: ['app/src/main/cpp/lilac_local_ai/**', 'tools/build_vulkan_runtime.sh', 'tools/native-wrapper/**', '.github/workflows/android-vulkan-runtime.yml']
+    paths: ['tools/build_vulkan_runtime.sh', 'tools/native-wrapper/**', '.github/workflows/android-vulkan-runtime.yml']
   workflow_dispatch:
     inputs:
       llama_ref:

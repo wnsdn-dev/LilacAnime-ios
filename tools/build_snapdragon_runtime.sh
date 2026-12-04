@@ -22,7 +22,7 @@ fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT/src" "$OUT/build" "$OUT/runtime"
-cp "$ROOT/app/src/main/cpp/lilac_local_ai/lilac_local_ai_jni.cpp" "$OUT/src/"
+cp "$ROOT/tools/native-wrapper/lilac_local_ai_jni.cpp" "$OUT/src/"
 
 docker run --rm --platform linux/amd64 \
   -v "$ROOT:/project" \
