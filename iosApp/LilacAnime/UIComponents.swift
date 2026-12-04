@@ -142,17 +142,21 @@ struct AnimeArtwork: View {
     var preloaded: UIImage? = nil
     @Environment(\.displayScale) private var displayScale
     @State private var loaded: UIImage?
+    /// What [loaded] was decoded for: a new url or size restarts the task, but the state survives it.
+    @State private var loadedKey: String?
     var body: some View {
         GeometryReader { geometry in
+            let key = "\(url)|\(Int(geometry.size.width))x\(Int(geometry.size.height))"
             ZStack {
                 LilacStyle.card2
-                if let image = preloaded ?? loaded ?? PosterImageStore.shared.cached(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale)) {
+                if let image = preloaded ?? (loadedKey == key ? loaded : nil) ?? PosterImageStore.shared.cached(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale)) {
                     Image(uiImage: image).resizable().scaledToFill()
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: alignment).clipped()
-            .task(id: "\(url)|\(Int(geometry.size.width))x\(Int(geometry.size.height))") {
-                guard preloaded == nil, loaded == nil, geometry.size.width > 0 else { return }
+            .task(id: key) {
+                guard preloaded == nil, loadedKey != key, geometry.size.width > 0 else { return }
                 loaded = await PosterImageStore.shared.image(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale))
+                loadedKey = key
             }
         }.frame(width: width, height: height).clipped().accessibilityHidden(true)
     }
