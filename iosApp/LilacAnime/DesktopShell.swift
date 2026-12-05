@@ -190,8 +190,8 @@ struct DesktopHistoryView: View {
                         Text("시청기록").font(.system(size: 28, weight: .heavy)).foregroundStyle(LilacStyle.text)
                         Spacer()
                         if selecting {
-                            Button("전체 선택") { selected = Set(library.history.map(\.id)) }.buttonStyle(LilacOutlineButtonStyle())
-                            Button("삭제", role: .destructive) { library.deleteHistory(ids: selected); selected = []; selecting = false }
+                            Button("전체 선택") { selected = Set(groups.map(\.id)) }.buttonStyle(LilacOutlineButtonStyle())
+                            Button("삭제", role: .destructive) { library.deleteHistory(ids: Set(groups.filter { selected.contains($0.id) }.flatMap { $0.entries.map(\.id) })); selected = []; selecting = false }
                                 .buttonStyle(LilacOutlineButtonStyle()).disabled(selected.isEmpty)
                         }
                         Button(selecting ? "취소" : "선택") { selecting.toggle(); selected = [] }.buttonStyle(LilacOutlineButtonStyle()).disabled(library.history.isEmpty)
@@ -202,12 +202,12 @@ struct DesktopHistoryView: View {
                     if selecting { Text("\(selected.count)개 선택").font(.caption).foregroundStyle(LilacStyle.muted) }
                     if library.history.isEmpty { LilacEmptyState(icon: "clock", title: "시청 기록이 없습니다", message: "재생한 작품이 여기에 표시됩니다.") }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: sizeClass == .regular ? 220 : 150), spacing: 10)], spacing: 16) {
-                        ForEach(library.history) { entry in
+                        ForEach(groups) { group in
                             if selecting {
-                                Button { if !selected.insert(entry.id).inserted { selected.remove(entry.id) } } label: { card(entry) }.buttonStyle(.plain)
+                                Button { if !selected.insert(group.id).inserted { selected.remove(group.id) } } label: { card(group) }.buttonStyle(.plain)
                             } else {
-                                PlaybackButton(item: PlaybackItem(entry: entry)) { card(entry) }.buttonStyle(.plain)
-                                    .contextMenu { Button("기록에서 삭제", role: .destructive) { library.deleteHistory(ids: [entry.id]) } }
+                                PlaybackButton(item: PlaybackItem(entry: group.latest)) { card(group) }.buttonStyle(.plain)
+                                    .contextMenu { Button("기록에서 삭제", role: .destructive) { library.deleteHistory(ids: Set(group.entries.map(\.id))) } }
                             }
                         }
                     }
@@ -218,16 +218,35 @@ struct DesktopHistoryView: View {
                 }
         }
     }
-    private func card(_ entry: WatchEntry) -> some View {
+    /// A work's entries merged into one card (desktop historyView is per episode, but a finished episode's card
+    /// never leaves, so a series buried the list in itself): the latest one speaks for the work, the count says how many.
+    struct HistoryGroup: Identifiable {
+        let id: String
+        let entries: [WatchEntry]
+        var latest: WatchEntry { entries.max(by: { $0.updatedAt < $1.updatedAt }) ?? entries[0] }
+    }
+    private var groups: [HistoryGroup] {
+        Dictionary(grouping: library.history, by: { $0.anime.id }).values
+            .map { HistoryGroup(id: $0[0].anime.id, entries: $0) }
+            .sorted { ($0.latest.updatedAt) > ($1.latest.updatedAt) }
+    }
+    private func card(_ group: HistoryGroup) -> some View {
+        let entry = group.latest
         let progress = entry.duration > 0 ? min(entry.position / entry.duration, 1) : (entry.progressPercent ?? 0) / 100
         return VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
                 AnimeArtwork(url: entry.anime.anime.backdrop.isEmpty ? entry.anime.poster : entry.anime.anime.backdrop, width: geometry.size.width, height: geometry.size.height, alignment: .posterFocus)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay {
-                        Image(systemName: selecting ? (selected.contains(entry.id) ? "checkmark.circle.fill" : "circle") : "play.fill")
-                            .font(.system(size: selecting ? 24 : 18)).foregroundStyle(selecting && selected.contains(entry.id) ? LilacStyle.accent : .white)
+                        Image(systemName: selecting ? (selected.contains(group.id) ? "checkmark.circle.fill" : "circle") : "play.fill")
+                            .font(.system(size: selecting ? 24 : 18)).foregroundStyle(selecting && selected.contains(group.id) ? LilacStyle.accent : .white)
                             .frame(width: 44, height: 44).background(.black.opacity(0.6), in: Circle())
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if group.entries.count > 1 {
+                            Text("\(group.entries.count)편").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 4).background(.black.opacity(0.55), in: Capsule()).padding(8)
+                        }
                     }
                     .overlay(alignment: .bottom) {
                         ZStack(alignment: .leading) {
