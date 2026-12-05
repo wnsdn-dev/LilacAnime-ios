@@ -57,19 +57,35 @@ struct WeeklyScheduleView: View {
     let known: [Anime]
     let refresh: Int
     @EnvironmentObject private var navigation: DesktopNavigation
+    @EnvironmentObject private var library: LibraryStore
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = WeeklyScheduleModel()
     @State private var dates = ScheduleWeek.dates()
     @State private var selected = ScheduleWeek.today
     @State private var expanded = false
     private let weekdays = ["월", "화", "수", "목", "금", "토", "일"]
+    /// 내 목록's works by every name they go by (from any source: a schedule names a work its own way).
+    private var favoriteKeys: Set<String> {
+        Set(library.favorites.flatMap { saved -> [String] in
+            let name = DesktopCatalog.shared.record(saved)
+            return [saved.anime.title, saved.anime.native, saved.anime.english, saved.anime.romaji, name?.korean ?? "", name?.english ?? ""] + (name?.aliases ?? [])
+        }.map(ScheduleTitles.key).filter { !$0.isEmpty })
+    }
+    private func favorite(_ item: WeeklyScheduleEntry, keys: Set<String>) -> Bool {
+        if [item.title, item.originalTitle].map(ScheduleTitles.key).contains(where: keys.contains) { return true }
+        return matched(item).map { library.contains($0, source: source) } ?? false
+    }
+    /// 내 목록's works first, then by time and title.
     private var items: [WeeklyScheduleEntry] {
-        (model.result?.items ?? []).sorted { left, right in
+        let keys = favoriteKeys
+        return (model.result?.items ?? []).map { ($0, favorite($0, keys: keys)) }.sorted { lhs, rhs in
+            if lhs.1 != rhs.1 { return lhs.1 }
+            let (left, right) = (lhs.0, rhs.0)
             let a = left.time.isEmpty ? "99:99" : left.time
             let b = right.time.isEmpty ? "99:99" : right.time
             if a != b { return a < b }
             return left.title.compare(right.title, locale: Locale(identifier: "ko_KR")) == .orderedAscending
-        }
+        }.map(\.0)
     }
     private var heading: String {
         if model.result?.native == true && model.result?.timed == false { return source == "linkani" ? "요일별 애니 목록" : "요일별 방영표" }
@@ -103,11 +119,13 @@ struct WeeklyScheduleView: View {
             if let result = model.result {
                 Text(result.note + " · \(items.count)개 일정").font(.caption).foregroundStyle(LilacStyle.muted)
                 if items.isEmpty { Text("이 요일에는 등록된 일정이 없습니다.").font(.subheadline).foregroundStyle(LilacStyle.muted).padding(.vertical, 12) }
+                let keys = favoriteKeys
                 ForEach(Array((expanded ? items : Array(items.prefix(6))).enumerated()), id: \.offset) { _, item in
+                    let saved = favorite(item, keys: keys)
                     if let anime = matched(item) {
-                        NavigationLink { DetailView(summary: anime, source: source) } label: { row(item, anime: anime) }.buttonStyle(.plain)
+                        NavigationLink { DetailView(summary: anime, source: source) } label: { row(item, anime: anime, saved: saved) }.buttonStyle(.plain)
                     } else {
-                        Button { navigation.search(item.title) } label: { row(item, anime: nil) }.buttonStyle(.plain)
+                        Button { navigation.search(item.title) } label: { row(item, anime: nil, saved: saved) }.buttonStyle(.plain)
                     }
                 }
                 if items.count > 6 { Button(expanded ? "접기" : "더보기 (\(items.count)개)") { expanded.toggle() }.frame(maxWidth: .infinity) }
@@ -142,7 +160,7 @@ struct WeeklyScheduleView: View {
         if !item.startDate.isEmpty && item.startDate >= date { parts.append(item.startDate == date ? "첫방송" : item.startDate + " 첫방송") }
         return parts.isEmpty ? "애니메이션" : parts.joined(separator: " · ")
     }
-    private func row(_ item: WeeklyScheduleEntry, anime: Anime?) -> some View {
+    private func row(_ item: WeeklyScheduleEntry, anime: Anime?, saved: Bool) -> some View {
         HStack(spacing: 10) {
             VStack(spacing: 5) {
                 Text(item.time.isEmpty ? (model.result?.timed == true ? "미정" : weekdays[selected] + "요일") : item.time).font(.subheadline.monospacedDigit().bold())
@@ -155,6 +173,7 @@ struct WeeklyScheduleView: View {
                 Text(metadata(item)).font(.caption).foregroundStyle(LilacStyle.muted).lineLimit(2)
             }
             Spacer(minLength: 0)
+            if saved { Image(systemName: "heart.fill").font(.caption).foregroundStyle(LilacStyle.accent).accessibilityLabel("내 목록") }
         }.foregroundStyle(LilacStyle.text).padding(10).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
