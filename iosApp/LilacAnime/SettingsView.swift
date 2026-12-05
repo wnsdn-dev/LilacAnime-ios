@@ -137,7 +137,7 @@ struct SettingsView: View {
     }
     private var playback: some View {
         SettingsPage(title: "재생") {
-            SettingBlock(title: "콘텐츠 / 영상 소스", note: "선택한 사이트의 애니 목록·제목·회차·영상 소스를 함께 사용합니다.") {
+            SettingBlock(title: "기본 소스", note: "검색은 모든 소스에서 한 번에 찾고 같은 작품은 하나로 합칩니다. 작품 페이지에서 다른 소스로 바꿀 수 있고, 재생할 회차가 없으면 다음 소스로 넘어갑니다. 여기서 고른 소스는 홈 목록과 검색 결과의 우선순위에 쓰입니다.") {
                 SettingChoices(options: ContentSources.keys.map { ($0, ContentSources.name($0)) }, selection: $store.preferences.source)
             }
             SettingBlock(title: "기본 화질") {

@@ -21,6 +21,10 @@ final class CatalogModel: ObservableObject {
     @Published var filterError: String?
     @Published var filtersLoading = false
     @Published var searchNote: String?
+    /// A typed search answered by every source at once, the same work from several sources one card (nil otherwise).
+    @Published var hits: [UnifiedSources.Hit]?
+    /// Searches go to every source (the search page); the home and the browse lists keep to the chosen one.
+    var unified = false
     private let filterService = IosServices()
     func loadFilters() {
         filters = nil; filterError = nil; filtersLoading = true; let requestedSource = source
@@ -41,10 +45,14 @@ final class CatalogModel: ObservableObject {
     private var catalogSignature: String?
     private var indexSearch: Task<Void, Never>?
     func load(reset: Bool = true) {
-        if reset { indexSearch?.cancel(); service.cancel(); generation = UUID(); page = 1; items = []; canLoadMore = true; catalogSignature = nil }
+        if reset { indexSearch?.cancel(); service.cancel(); generation = UUID(); page = 1; items = []; hits = nil; canLoadMore = true; catalogSignature = nil }
         else if loading || !canLoadMore { return }
         loading = true; error = nil
         let token = generation
+        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if unified, mode == "browse", !typed.isEmpty, [genre, year, format, status, season, studio].allSatisfy(\.isEmpty) {
+            searchAll(typed, token: token); return
+        }
         if mode == "catalog" {
             service.catalog(sourceKey: source, query: query, page: page,
                 filter: AnimeSnapshot.shared.extendedFilter(genre: genre, year: year, season: season, format: format, sort: sort, extras: extras)) { [weak self] result, failure in
@@ -96,6 +104,36 @@ final class CatalogModel: ObservableObject {
         else {
             service.browse(sourceKey: source, query: query, page: page,
                 filter: AnimeSnapshot.shared.sortedFilter(genre: genre, year: year, season: season, format: format, status: status, studio: studio, sort: sort), completion: searched)
+        }
+    }
+    /// The query on every source, then under its other-language titles; each round's answers merged into the cards.
+    private func searchAll(_ typed: String, token: UUID) {
+        searchNote = nil; canLoadMore = false
+        let preferred = source
+        indexSearch = Task { [weak self] in
+            let first = await UnifiedSources.shared.search([typed], preferred: preferred)
+            guard let self, token == self.generation else { return }
+            self.hits = first; self.loading = false
+            var variants = await DesktopCatalog.shared.variants(typed)
+            let credential = SecureKeys.load("tmdb"), korean = TitleCandidates.shared.isKorean(title: typed)
+            if !credential.isEmpty {
+                let remote: [String] = await withCheckedContinuation { continuation in
+                    self.service.titleVariants(query: typed, credential: credential) { values, _ in continuation.resume(returning: values ?? []) }
+                }
+                for value in remote where TitleCandidates.shared.isKorean(title: value) != korean && !variants.contains(value) { variants.append(value) }
+            }
+            let key = TitleKeys.key(typed)
+            let usable = Array(variants.filter { TitleKeys.key($0) != key }.prefix(6))
+            guard token == self.generation, !usable.isEmpty else { return }
+            self.searchNote = "다른 언어 제목으로 찾는 중..."
+            let all = await UnifiedSources.shared.search([typed] + usable, preferred: preferred)
+            guard token == self.generation else { return }
+            // The first round's cards keep their places; what only the other titles found comes after them.
+            let rank = Dictionary(first.enumerated().flatMap { index, hit in ([hit.id] + hit.others.map(\.id)).map { ($0, index) } }, uniquingKeysWith: min)
+            func place(_ hit: UnifiedSources.Hit) -> Int { ([hit.id] + hit.others.map(\.id)).compactMap { rank[$0] }.min() ?? Int.max }
+            let merged = all.enumerated().sorted { place($0.element) != place($1.element) ? place($0.element) < place($1.element) : $0.offset < $1.offset }.map(\.element)
+            self.hits = merged
+            self.searchNote = merged.count > first.count ? "다른 언어 제목 " + usable.prefix(3).joined(separator: ", ") + (usable.count > 3 ? " 외 \(usable.count - 3)개" : "") + " 포함" : nil
         }
     }
     static func englishOnly(_ source: String, query: String) -> Bool { ["animenosub", "miruro"].contains(source) && TitleCandidates.shared.isKorean(title: query) }
@@ -174,14 +212,26 @@ struct CatalogView: View {
                     }
                     if let note = model.searchNote { Text(note).font(.system(size: 13)).foregroundStyle(LilacStyle.muted) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 30) {
-                        ForEach(model.items, id: \.id) { anime in
-                            NavigationLink { DetailView(summary: anime, source: model.source) } label: {
-                                AnimePosterCard(anime: anime)
-                            }.buttonStyle(LilacPressButtonStyle())
+                        if let hits = model.hits {
+                            ForEach(hits) { hit in
+                                NavigationLink { DetailView(summary: hit.anime, source: hit.source, alternatives: hit.others) } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        AnimePosterCard(anime: hit.anime)
+                                        Text(hit.sources.map(ContentSources.name).joined(separator: " · ")).font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(LilacStyle.muted).lineLimit(1)
+                                    }
+                                }.buttonStyle(LilacPressButtonStyle())
+                            }
+                        } else {
+                            ForEach(model.items, id: \.id) { anime in
+                                NavigationLink { DetailView(summary: anime, source: model.source) } label: {
+                                    AnimePosterCard(anime: anime)
+                                }.buttonStyle(LilacPressButtonStyle())
+                            }
                         }
                     }
                     if model.loading { ProgressView().tint(LilacStyle.accent).frame(maxWidth: .infinity) }
-                    else if model.items.isEmpty && model.error == nil { LilacEmptyState(icon: "magnifyingglass", title: "검색 결과가 없습니다", message: "검색어나 필터를 바꿔서 다시 찾아보세요.") }
+                    else if (model.hits?.isEmpty ?? model.items.isEmpty) && model.error == nil { LilacEmptyState(icon: "magnifyingglass", title: "검색 결과가 없습니다", message: "검색어나 필터를 바꿔서 다시 찾아보세요.") }
                     else if model.canLoadMore { Button("더 불러오기") { model.load(reset: false) }.buttonStyle(LilacGhostButtonStyle()).frame(maxWidth: .infinity) }
                 }.padding(.horizontal, LilacStyle.gutter(sizeClass)).padding(.vertical, 20)
             }.background(LilacStyle.background).navigationTitle("검색").toolbar(.hidden, for: .navigationBar)
@@ -189,7 +239,7 @@ struct CatalogView: View {
                 .onChange(of: model.source) { source in library.preferences.source = source; model.mode = "browse"; clearFilters(); model.load(); model.loadFilters() }
                 .onChange(of: navigation.query) { _ in applyNavigation() }
                 .onChange(of: navigation.listMode) { _ in applyNavigation() }
-                .task { if model.items.isEmpty { model.source = library.preferences.source; applyNavigation(); model.loadFilters() } }
+                .task { model.unified = true; if model.items.isEmpty && model.hits == nil { model.source = library.preferences.source; applyNavigation(); model.loadFilters() } }
                 .onChange(of: library.preferences.source) { source in if model.source != source { model.source = source } }
         }
     }
@@ -270,11 +320,27 @@ final class DetailModel: ObservableObject {
         }
         service.detail(summary: summary, sourceKey: source, completion: done)
     }
+    /// Forgets the work shown, before it is loaded from another source.
+    func reset() { service.cancel(); generation = UUID(); anime = nil; servers = []; anilist = nil; error = nil; loading = false }
     deinit { service.close() }
 }
 struct DetailView: View {
-    let summary: Anime
-    let source: String
+    /// The work as it was opened, and the source it was opened from.
+    private let start: Anime
+    private let startSource: String
+    /// Another source picked for the work (or switched to when the first had nothing to play).
+    @State private var picked: SourceMatch?
+    @State private var alternatives: [SourceMatch]
+    @State private var findingSources = false
+    @State private var tried: Set<String> = []
+    init(summary: Anime, source: String, alternatives: [SourceMatch] = []) {
+        start = summary; startSource = source; _alternatives = State(initialValue: alternatives)
+    }
+    private var summary: Anime { picked?.anime ?? start }
+    private var source: String { picked?.source ?? startSource }
+    private var otherSources: [SourceMatch] {
+        ([SourceMatch(source: startSource, anime: start)] + alternatives).filter { $0.source != source }
+    }
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var navigation: DesktopNavigation
     @StateObject private var model = DetailModel()
@@ -344,6 +410,7 @@ struct DetailView: View {
                         Text(overview).font(.system(size: 14)).lineSpacing(5).foregroundStyle(LilacStyle.muted).lineLimit(4)
                     }
                     ViewThatFits(in: .horizontal) { actions(labels: true); actions(labels: false) }
+                    if !UIShowcase.enabled { SourceSwitcher(current: source, matches: otherSources, searching: findingSources) { switchTo($0) } }
                     tabs
                     if model.loading { ProgressView("회차를 불러오는 중…").frame(maxWidth: .infinity) }
                     if let error = model.error {
@@ -359,7 +426,7 @@ struct DetailView: View {
                 }.padding(.horizontal, gutter).padding(.top, wide ? -200 : -130).padding(.bottom, 30)
             }
         }.background(LilacStyle.background)
-            .lilacHeroZoom("poster|\(summary.id)")
+            .lilacHeroZoom("poster|\(start.id)")
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .task(id: model.anime == nil ? "summary" : "detail") { await loadArtwork() }
@@ -370,6 +437,35 @@ struct DetailView: View {
                 } else if model.anime == nil { model.load(summary, source: source) }
                 newestFirst = UserDefaults.standard.bool(forKey: sortKey)
             }
+            .task { await findSources() }
+            .onChange(of: model.loading) { loading in if !loading { fallBackIfEmpty() } }
+    }
+    /// The work looked up on the other sources (the search's other cards for it shown at once).
+    private func findSources() async {
+        guard !UIShowcase.enabled else { return }
+        findingSources = true
+        let found = await UnifiedSources.shared.matches(for: start, source: startSource)
+        findingSources = false
+        for match in found where match.source != startSource && !alternatives.contains(where: { $0.source == match.source }) { alternatives.append(match) }
+        alternatives.sort { (ContentSources.keys.firstIndex(of: $0.source) ?? 99) < (ContentSources.keys.firstIndex(of: $1.source) ?? 99) }
+        fallBackIfEmpty()
+    }
+    /// The work played from another source: the page loads it from there.
+    private func switchTo(_ match: SourceMatch) {
+        tried.insert(source)
+        picked = match.source == startSource ? nil : match
+        serverID = 0; page = 0; art = nil; artReady = false
+        model.reset()
+        model.load(summary, source: source)
+        newestFirst = UserDefaults.standard.bool(forKey: sortKey)
+        Task { await loadArtwork() }
+    }
+    /// A source that failed or has nothing to play gives way to the next one that has the work, once each.
+    private func fallBackIfEmpty() {
+        guard !UIShowcase.enabled, !model.loading, model.anime != nil || model.error != nil else { return }
+        guard !model.servers.contains(where: { $0.episodes.contains(where: \.playable) }) else { return }
+        tried.insert(source)
+        if let next = otherSources.first(where: { !tried.contains($0.source) }) { switchTo(next) }
     }
     /// The artwork asked for alongside the work's details (from its card first); when the card's titles do not find both
     /// pictures, the details' (with the original title) are tried too. A picture already kept is shown at once, the rest
