@@ -77,19 +77,29 @@ internal class AnissiaDiscovery(private val repository: SourceRepository, privat
                     continue
                 }
                 val address = Url(website)
+                // Kairan and Csora are their own sources (SubtitleDiscovery.makerSubtitles sends a pick of either there).
                 if (address.host in listOf("kairan03.blogspot.com", "csora556.blogspot.com")) continue
                 val origin = address.protocol.name + "://" + address.host
                 val subject = anime.optString("subject")
                 val naver = address.host in listOf("blog.naver.com", "m.blog.naver.com")
-                if (!naver && !address.host.endsWith(".blogspot.com") && !address.host.endsWith(".tistory.com")) continue
                 val parts = address.encodedPath.split('/').filter(String::isNotBlank)
                 val blogId = address.parameters["blogId"] ?: parts.firstOrNull()?.takeUnless { it.endsWith(".naver") }.orEmpty()
                 val logNo = address.parameters["logNo"] ?: parts.getOrNull(1)?.takeIf { it.toLongOrNull() != null }.orEmpty()
-                val postUrl = if (naver && logNo.isNotBlank()) "https://blog.naver.com/PostView.naver?blogId=" + blogId.encodeURLPathPart() + "&logNo=" + logNo else website
+                val postUrl = if (naver && logNo.isNotBlank()) naverPost(blogId, logNo) else website
                 val linked = attempt { repository.getText(postUrl) }.orEmpty()
+                // A Tistory blog on its own domain ("erulabo.com" style hosts are not): searched like any Tistory blog.
+                val tistory = address.host.endsWith(".tistory.com") || linked.contains("tistory.com/") && linked.contains("T.config")
+                if (!naver && !address.host.endsWith(".blogspot.com") && !tistory) {
+                    // A site of its own (downloads behind its own check): its post for the episode is offered to open.
+                    if (linked.isNotBlank() && makerPostMatches(linked, episodeKey, episode))
+                        output += SubtitleAsset("Anissia · " + maker.optString("name") + " 원본 게시물", website, "post", 0.6, postURL = website)
+                    continue
+                }
                 val document = Ksoup.parse(linked)
-                val pageTitle = document.selectFirst("meta[property=og:title]")?.attr("content").orEmpty().ifBlank { document.selectFirst("title")?.text().orEmpty() }
-                    .replace(Regex("\\s*[-|:]\\s*[^-|:]*$"), "").trim()
+                // og:title is the post's own; the page title ends with the blog's name ("… :: 블로그", "… — 블로그", "… | 블로그").
+                // A plain " - " is not taken for one: post titles end "… - 53화".
+                val pageTitle = document.selectFirst("meta[property=og:title]")?.attr("content").orEmpty().trim()
+                    .ifBlank { document.selectFirst("title")?.text().orEmpty().replace(Regex("\\s*(?:::|—|\\|)\\s*[^:—|]*$"), "").trim() }
                 val linkedTitle = DesktopCommunity.postTitle(pageTitle)
                 val wrongSeason = DesktopCommunity.season(linkedTitle) != null && (askedSeason ?: 1) !in DesktopCommunity.seasons(linkedTitle)
                 val posts = mutableListOf<KairanPost>()
@@ -104,8 +114,7 @@ internal class AnissiaDiscovery(private val repository: SourceRepository, privat
                             val item = rows.optJSONObject(row) ?: continue
                             val number = item.optString("logNo")
                             val name = Ksoup.parse(item.optString("title").ifBlank { item.optString("titleWithInspectMessage") }).text()
-                            if (number.toLongOrNull() != null && name.isNotBlank()) posts += KairanPost(name,
-                                "https://blog.naver.com/PostView.naver?blogId=" + blogId.encodeURLPathPart() + "&logNo=" + number)
+                            if (number.toLongOrNull() != null && name.isNotBlank()) posts += KairanPost(name, naverPost(blogId, number))
                         }
                     }
                     attempt { JSONObject(repository.getText(base + "/post-list", mapOf("categoryNo" to "0", "itemCount" to "30", "page" to "1"))).optJSONObject("result") }
@@ -133,7 +142,7 @@ internal class AnissiaDiscovery(private val repository: SourceRepository, privat
                         }
                     }
                 }
-                if (address.host.endsWith(".tistory.com") || address.host.endsWith(".blogspot.com")) {
+                if (tistory || address.host.endsWith(".blogspot.com")) {
                     val rss = attempt { repository.getText(origin + if (address.host.endsWith(".blogspot.com")) "/feeds/posts/default?alt=rss" else "/rss") }.orEmpty()
                     val document = Ksoup.parse(rss, parser = Parser.xmlParser())
                     for (item in document.select("item")) {
@@ -190,6 +199,15 @@ internal class AnissiaDiscovery(private val repository: SourceRepository, privat
             catch (_: Exception) { /* Try the next maker. */ }
         }
         return output.distinctBy { it.url }
+    }
+    /** The mobile page of a Naver post: the desktop address answers a phone with a script sending it there, not the post. */
+    private fun naverPost(blogId: String, logNo: String) = "https://m.blog.naver.com/PostView.naver?blogId=" + blogId.encodeURLPathPart() + "&logNo=" + logNo
+    /** Whether a maker's own page is the episode's post (its title names the episode). */
+    private fun makerPostMatches(html: String, episodeKey: String, episode: Int): Boolean {
+        val doc = Ksoup.parse(html)
+        val name = doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty().ifBlank { doc.selectFirst("title")?.text().orEmpty() }
+        val number = episodeKey.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: episode.toDouble()
+        return DesktopCommunity.episodes(name).has(number) || Regex("\\((\\d+)\\)").findAll(name).any { it.groupValues[1].toDoubleOrNull() == number }
     }
     private suspend fun api(path: String, params: Map<String, String> = emptyMap()): JSONObject {
         val root = JSONObject(repository.getText("https://api.anissia.net" + path, params))

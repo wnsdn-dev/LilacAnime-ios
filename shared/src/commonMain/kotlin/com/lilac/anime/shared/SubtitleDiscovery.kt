@@ -39,8 +39,17 @@ class SubtitleDiscovery(private val repository: SourceRepository = SourceReposit
         }
     }
     suspend fun makers(title: String) = AnissiaDiscovery(repository).makers(title)
-    suspend fun makerSubtitles(title: String, episode: Int, episodeKey: String, website: String, anilistId: Int) =
-        AnissiaDiscovery(repository, ::communityPosts).search(title, episode, episodeKey, website, offsets(anilistId, title))
+    /** One Anissia maker's subtitle. Kairan and Csora keep every episode under one post per series, which their own
+     *  searches read: picked from the maker list, they are searched that way. */
+    suspend fun makerSubtitles(title: String, episode: Int, episodeKey: String, website: String, anilistId: Int): List<SubtitleAsset> {
+        val offsets = offsets(anilistId, title)
+        val host = runCatching { Url(website).host }.getOrDefault("")
+        return when (host) {
+            "kairan03.blogspot.com" -> blog("kairan", title, episode, episodeKey, offsets, false)
+            "csora556.blogspot.com" -> blog("csora", title, episode, episodeKey, offsets, false)
+            else -> AnissiaDiscovery(repository, ::communityPosts).search(title, episode, episodeKey, website, offsets)
+        }
+    }
     internal suspend fun communityPosts(provider: String, force: Boolean = false): List<CommunityPost> {
         val base = if (provider.startsWith("https://")) provider else if (provider == "kairan") "https://kairan03.blogspot.com" else "https://csora556.blogspot.com"
         val cached = blogs[provider] ?: runCatching { readCommunityCache(provider)?.let { Json.decodeFromString<CommunityCache>(it) } }.getOrNull()
