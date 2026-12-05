@@ -135,6 +135,24 @@ final class PosterImageStore {
         return UIImage(cgImage: thumbnail)
     }
 }
+
+
+/// The 내 목록 heart springs when it fills or empties.
+struct LilacHeartPulse: ViewModifier {
+    let filled: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var pulse = false
+    func body(content: Content) -> some View {
+        content.scaleEffect(pulse && !reduced ? 1.3 : 1)
+            .onChange(of: filled) { _ in
+                guard !reduced else { return }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { pulse = true }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.45).delay(0.14)) { pulse = false }
+            }
+    }
+}
+extension View { func lilacHeartPulse(filled: Bool) -> some View { modifier(LilacHeartPulse(filled: filled)) } }
+
 struct AnimeArtwork: View {
     let url: String
     var width: CGFloat? = nil
@@ -143,6 +161,7 @@ struct AnimeArtwork: View {
     /// A picture already loaded (TitleArtworkStore), shown at once instead of being fetched again.
     var preloaded: UIImage? = nil
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loaded: UIImage?
     /// What [loaded] was decoded for: a new url or size restarts the task, but the state survives it.
     @State private var loadedKey: String?
@@ -152,14 +171,16 @@ struct AnimeArtwork: View {
             ZStack {
                 // A quiet lilac wash instead of flat grey while the picture loads (or when there is none).
                 LinearGradient(colors: [LilacStyle.accent.opacity(0.16), LilacStyle.card2], startPoint: .topLeading, endPoint: .bottomTrailing)
-                if let image = preloaded ?? (loadedKey == key ? loaded : nil) ?? PosterImageStore.shared.cached(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale)) {
-                    Image(uiImage: image).resizable().scaledToFill()
+                let image = preloaded ?? (loadedKey == key ? loaded : nil) ?? PosterImageStore.shared.cached(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale))
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: alignment).clipped()
             .task(id: key) {
                 guard preloaded == nil, loadedKey != key, geometry.size.width > 0 else { return }
-                loaded = await PosterImageStore.shared.image(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale))
-                loadedKey = key
+                // The picture fades in over the wash as it arrives (desktop motion.css img fade).
+                let fetched = await PosterImageStore.shared.image(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale))
+                withAnimation(LilacMotion.animation(reduced: reduceMotion, duration: 0.28)) { loaded = fetched; loadedKey = key }
             }
         }.frame(width: width, height: height).clipped().accessibilityHidden(true)
     }
@@ -283,6 +304,7 @@ struct HomeHero: View {
                     .buttonStyle(LilacPrimaryButtonStyle())
                 Button { library.toggle(anime, source: detailSource) } label: {
                     Label("내 목록", systemImage: library.contains(anime, source: detailSource) ? "heart.fill" : "heart")
+                        .lilacHeartPulse(filled: library.contains(anime, source: detailSource))
                 }.buttonStyle(LilacGhostButtonStyle())
                     .accessibilityLabel(library.contains(anime, source: detailSource) ? "내 목록에서 제거" : "내 목록에 추가")
             }

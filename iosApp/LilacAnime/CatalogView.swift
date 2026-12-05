@@ -177,7 +177,7 @@ struct CatalogView: View {
                         ForEach(model.items, id: \.id) { anime in
                             NavigationLink { DetailView(summary: anime, source: model.source) } label: {
                                 AnimePosterCard(anime: anime)
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(LilacPressButtonStyle())
                         }
                     }
                     if model.loading { ProgressView().tint(LilacStyle.accent).frame(maxWidth: .infinity) }
@@ -225,7 +225,7 @@ struct CatalogView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach([""] + values, id: \.self) { value in
-                            Button { text.wrappedValue = value } label: { LilacChip(text: value.isEmpty ? "전체" : value, selected: text.wrappedValue == value) }.buttonStyle(.plain)
+                            Button { text.wrappedValue = value } label: { LilacChip(text: value.isEmpty ? "전체" : value, selected: text.wrappedValue == value) }.buttonStyle(LilacPressButtonStyle())
                         }
                     }
                 }
@@ -442,7 +442,7 @@ struct DetailView: View {
                             .foregroundStyle(selectedTab == index ? LilacStyle.text : LilacStyle.muted)
                         Rectangle().fill(selectedTab == index ? LilacStyle.accent : .clear).frame(height: 2)
                     }.fixedSize()
-                }.buttonStyle(.plain)
+                }.buttonStyle(LilacPressButtonStyle())
             }
             Spacer()
         }.overlay(alignment: .bottom) { LilacStyle.line.frame(height: 1) }
@@ -494,7 +494,7 @@ struct DetailView: View {
                             ForEach(0..<pages, id: \.self) { index in
                                 Button { page = index } label: {
                                     LilacChip(text: episodeName(ordered[index * pageSize]) + "–" + episodeName(ordered[min(ordered.count, (index + 1) * pageSize) - 1]), selected: index == current)
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(LilacPressButtonStyle())
                             }
                         }
                     }
@@ -524,10 +524,10 @@ struct DetailView: View {
                                     }
                                     Spacer(minLength: 0)
                                 }.padding(.vertical, 12).padding(.leading, 8).contentShape(Rectangle())
-                            }.buttonStyle(.plain).disabled(!episode.playable).opacity(episode.playable ? 1 : 0.5)
+                            }.buttonStyle(LilacPressButtonStyle()).disabled(!episode.playable).opacity(episode.playable ? 1 : 0.5)
                             Button { downloads.toggle(item, quality: library.preferences.quality) } label: {
                                 Image(systemName: downloadIcon(downloads.state(item))).font(.system(size: 17)).foregroundStyle(LilacStyle.muted).frame(width: 38, height: 38)
-                            }.buttonStyle(.plain).disabled(!episode.playable).accessibilityLabel(episode.title + " " + downloadLabel(downloads.state(item)))
+                            }.buttonStyle(LilacPressButtonStyle()).disabled(!episode.playable).accessibilityLabel(episode.title + " " + downloadLabel(downloads.state(item)))
                         }.padding(.trailing, 8)
                             .background(LilacStyle.card2, in: RoundedRectangle(cornerRadius: LilacStyle.radiusRow))
                             .overlay(RoundedRectangle(cornerRadius: LilacStyle.radiusRow).stroke(LilacStyle.line))
@@ -675,7 +675,7 @@ struct DetailView: View {
                 Text([work.year, work.format.replacingOccurrences(of: "_", with: " ")].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 11)).foregroundStyle(LilacStyle.muted).lineLimit(1)
             }
-        }.buttonStyle(.plain).accessibilityLabel(work.title + " 검색")
+        }.buttonStyle(LilacPressButtonStyle()).accessibilityLabel(work.title + " 검색")
     }
     private var related: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -690,7 +690,7 @@ struct DetailView: View {
                                 AnimePosterCard(anime: AnimeSnapshot.shared.related(relation: relation))
                                 Text(relation.relationType).font(.caption).foregroundStyle(LilacStyle.accent)
                             }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(LilacPressButtonStyle())
                     }
                 }
             }

@@ -105,7 +105,7 @@ struct HomeView: View {
     private var orderChips: some View {
         HStack(spacing: 2) {
             ForEach([("season", "이번 시즌 신작"), ("updated", "최근 업데이트")], id: \.0) { value, title in
-                Button { savedHomeOrder = value } label: { LilacChip(text: title, selected: homeOrder == value) }.buttonStyle(.plain)
+                Button { savedHomeOrder = value } label: { LilacChip(text: title, selected: homeOrder == value) }.buttonStyle(LilacPressButtonStyle())
             }
         }.padding(3).background(LilacStyle.card2, in: RoundedRectangle(cornerRadius: 8)).padding(.horizontal, gutter)
     }
@@ -135,13 +135,13 @@ struct HomeView: View {
                                 Text([entry.episodeTitle, "\(Int((progress * 100).rounded()))%", entry.directURL.map { $0.hasPrefix("file:") } == true ? "다운로드" : ContentSources.name(entry.anime.source)].joined(separator: " · "))
                                     .font(.system(size: 12)).foregroundStyle(LilacStyle.accent).lineLimit(1).padding(.top, 3).padding(.trailing, 40)
                             }.frame(width: width)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(LilacPressButtonStyle())
                             // ott.css .continue-episodes: the card's ⌄ opens the work's episodes (Netflix's episodes button).
                             .overlay(alignment: .bottomTrailing) {
                                 Button { episodesOf = entry } label: {
                                     Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(LilacStyle.text)
                                         .frame(width: 32, height: 32).overlay(Circle().stroke(LilacStyle.muted, lineWidth: 1.5)).contentShape(Circle())
-                                }.buttonStyle(.plain).accessibilityLabel("회차 목록").accessibilityIdentifier("continue-episodes")
+                                }.buttonStyle(LilacPressButtonStyle()).accessibilityLabel("회차 목록").accessibilityIdentifier("continue-episodes")
                             }
                     }
                 }.padding(.horizontal, gutter)
@@ -156,7 +156,7 @@ struct HomeView: View {
                     ForEach(Array(library.favorites.prefix(10))) { saved in
                         NavigationLink { DetailView(summary: saved.anime, source: saved.source) } label: {
                             AnimePosterCard(anime: saved.anime, width: sizeClass == .regular ? 170 : 130, height: sizeClass == .regular ? 255 : 195)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(LilacPressButtonStyle())
                     }
                 }.padding(.horizontal, gutter)
             }
