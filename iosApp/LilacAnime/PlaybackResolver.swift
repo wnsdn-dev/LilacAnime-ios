@@ -47,12 +47,12 @@ struct PlaybackItem {
     var subtitleEpisodeKey: String { displayNumber.range(of: #"^\d+(?:\.\d+)?[a-z]?$"#, options: [.regularExpression, .caseInsensitive]) != nil ? displayNumber : String(number) }
     init(anime: SavedAnime, episode: Episode) {
         self.anime = anime; episodeID = episode.id; title = episode.title; number = Int(episode.number)
-        displayNumber = episode.displayNumber; watchURL = URL(string: episode.videoUrl ?? anime.anime.detailUrl) ?? URL(string: "https://linkkf.app/")!
+        displayNumber = episode.displayNumber; watchURL = URL(string: episode.videoUrl ?? anime.anime.detailUrl) ?? URL(string: "about:blank")!
         directURL = nil
     }
     init(entry: WatchEntry) {
         anime = entry.anime; episodeID = entry.episodeID; title = entry.episodeTitle; number = entry.number
-        displayNumber = entry.episodeLabel; watchURL = URL(string: entry.watchURL) ?? URL(string: "https://linkkf.app/")!
+        displayNumber = entry.episodeLabel; watchURL = URL(string: entry.watchURL) ?? URL(string: "about:blank")!
         directURL = entry.directURL.flatMap(URL.init(string:)).flatMap { $0.isFileURL ? $0 : nil }
         byNumber = entry.byNumber
         listedFirst = entry.listedFirst
@@ -367,7 +367,7 @@ final class PlaybackResolver: NSObject, ObservableObject, WKNavigationDelegate, 
     }
     func shutdown() { cancel(); webView.configuration.userContentController.removeScriptMessageHandler(forName: "lilacMedia"); webView.navigationDelegate = nil; webView.loadHTMLString("", baseURL: nil) }
     /// The subtitle files a player page names as it plays, read in a hidden, muted resolver of its own (desktop d8f7978:
-    /// Linkkf's subtitle comes only with its player page, in a session apart from the player's). `seconds` at most.
+    /// a subtitle can come only with its player page, in a session apart from the player's). `seconds` at most.
     static func pageSubtitles(_ page: URL, seconds: Double = 15) async -> [RemoteSubtitle] {
         let resolver = PlaybackResolver()
         defer { resolver.shutdown() }

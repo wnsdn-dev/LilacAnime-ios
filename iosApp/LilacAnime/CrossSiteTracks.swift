@@ -12,13 +12,13 @@ extension RemoteSubtitle {
 }
 
 enum CrossSiteTrackPolicy {
-    static let originLabels = ["reanime": "Re:Anime", "miruro": "Miruro", "ohli24": "애니24", "linkani": "링크애니", "linkkf": "Linkkf"]
+    static let originLabels = ["reanime": "Re:Anime", "miruro": "Miruro", "ohli24": "애니24", "linkani": "링크애니"]
     /// The sites whose subtitles are a track list (desktop subtitleTracks).
     static let trackSites: Set<String> = ["reanime", "miruro"]
     /// The Korean sites whose own Korean subtitle file joins every other site's tracks (desktop d8f7978).
-    static let koreanSites: Set<String> = ["ohli24", "linkani", "linkkf"]
+    static let koreanSites: Set<String> = ["ohli24", "linkani"]
 
-    /// The site's own tracks as a track list: RE:Anime's and Miruro's. Linkkf's, 애니24's and 링크애니's own Korean subtitle
+    /// The site's own tracks as a track list: RE:Anime's and Miruro's. 애니24's and 링크애니's own Korean subtitle
     /// is the episode's subtitle, not a track (desktop subtitleUrl): it comes first all the same, and the other sites'
     /// tracks are all listed beside it. The other sites' tracks a download kept stay listed.
     static func listed(own: [RemoteSubtitle], source: String) -> [RemoteSubtitle] {
@@ -28,7 +28,7 @@ enum CrossSiteTrackPolicy {
     /// The tracks listed for an episode: the site's own, then the other sites' — all of them when the site has none,
     /// only a Korean one beside the site's own, and none when the site has a Korean track already.
     /// A downloaded episode's own list holds the other sites' tracks kept with it (marked by their origin) too. The Korean
-    /// sites' files (애니24, 링크애니, Linkkf) are always listed, beside a site's own Korean track too (desktop d8f7978).
+    /// sites' files (애니24, 링크애니) are always listed, beside a site's own Korean track too (desktop d8f7978).
     static func merged(own: [RemoteSubtitle], other: [RemoteSubtitle]) -> [RemoteSubtitle] {
         let mine = own.filter { !$0.crossSite }
         var others: [RemoteSubtitle] = []
@@ -103,7 +103,7 @@ final class CrossSiteTracks {
         Task { @MainActor in if await task.value.isEmpty, requests[key]?.task == task { requests[key] = nil } }
         return task
     }
-    /// 애니24's, 링크애니's and Linkkf's Korean files of the episode (never the playing site's; desktop d8f7978), slower
+    /// 애니24's and 링크애니's Korean files of the episode (never the playing site's; desktop d8f7978), slower
     /// than RE:Anime's and Miruro's: their shows are searched by the work's Korean title. Asked once per episode for ten
     /// minutes; an empty answer is asked again next time.
     private var koreanRequests: [String: (at: Date, task: Task<[RemoteSubtitle], Never>)] = [:]
@@ -172,29 +172,6 @@ final class CrossSiteTracks {
     }
     /// 설정 off: the next asks start over.
     func clear() { requests.removeAll(); koreanRequests.removeAll() }
-}
-
-/// Linkkf's Korean subtitle for another site's episode (shared KoreanSiteBrowserRegistry): its player page opened in a
-/// hidden, muted resolver apart from the player's, 15 s at most (desktop resolveLinkkfStream in a partition of its own).
-final class KoreanSiteBrowserBridge: NSObject, KoreanSiteBrowser {
-    static let shared = KoreanSiteBrowserBridge()
-    @MainActor private var jobs: [String: Task<Void, Never>] = [:]
-    func linkkfSubtitle(id: String, url: String, completion: @escaping (String?, String?) -> Void) {
-        Task { @MainActor in
-            jobs[id] = Task { @MainActor in
-                defer { jobs[id] = nil }
-                guard let page = URL(string: url), ["http", "https"].contains(page.scheme ?? "") else { completion(nil, nil); return }
-                let found = await PlaybackResolver.pageSubtitles(page)
-                guard !Task.isCancelled else { return }
-                guard let track = found.first(where: DesktopSubtitlePolicy.isKorean) ?? found.first,
-                      let data = try? JSONSerialization.data(withJSONObject: ["url": track.url.absoluteString, "headers": track.headers ?? ["Referer": url]]) else { completion(nil, nil); return }
-                completion(String(data: data, encoding: .utf8), nil)
-            }
-        }
-    }
-    func cancel(id: String) {
-        Task { @MainActor in jobs[id]?.cancel(); jobs[id] = nil }
-    }
 }
 
 /// The AniList and Miruro matches kept between launches (shared CrossSiteCacheRegistry): 30 days when found, a day when

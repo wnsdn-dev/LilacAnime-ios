@@ -64,8 +64,7 @@ struct HomeView: View {
                     ForEach(Array(home.sections.enumerated()), id: \.offset) { _, section in
                         if !section.items.isEmpty && !(homeOrder == "updated" && section.name == "이번 시즌") { AnimeRail(title: section.name, items: section.items, source: model.source) { navigation.browse(section.name == "인기 작품" ? "top" : section.name == "이번 시즌" ? "season" : section.name == "PV" ? "pv" : section.name == "극장판" ? "movie" : "adult") } }
                     }
-                    if model.source == "linkkf" && !items.isEmpty { AnimeRail(title: "최신 애니메이션", items: items, source: model.source) { navigation.section = "catalog" } }
-                    if model.source != "linkkf" && !home.airing.isEmpty { AnimeRail(title: "방영 중", items: home.airing, source: model.source) { navigation.browse("schedule") } }
+                    if !home.airing.isEmpty { AnimeRail(title: "방영 중", items: home.airing, source: model.source) { navigation.browse("schedule") } }
                     if UIShowcase.enabled { AnimeRail(title: "이번 시즌 신작", items: items, source: model.source) { navigation.browse("season") }; AnimeRail(title: "인기 작품", items: Array(items.reversed()), source: model.source) { navigation.browse("top") } }
                     if !library.favorites.isEmpty { favorites }
                     if let error = model.error {

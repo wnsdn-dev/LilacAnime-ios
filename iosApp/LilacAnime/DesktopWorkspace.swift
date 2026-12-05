@@ -32,7 +32,7 @@ struct DesktopFullCatalog: View {
     private var sorts: [String] {
         if library.preferences.source == "reanime" && applied.extras.values.contains(where: { !$0.isEmpty }) { return ["popular", "year", "score"] }
         if applied.active { return remote.filters?.sorts ?? ["default"] }
-        switch library.preferences.source { case "linkkf": return ["default", "year"]; case "linkani": return ["default", "updated"]; case "ohli24": return ["default", "updated"]; default: return ["popular", "year", "updated", "score"] }
+        switch library.preferences.source { case "linkani": return ["default", "updated"]; case "ohli24": return ["default", "updated"]; default: return ["popular", "year", "updated", "score"] }
     }
     private var remoteSource: Bool { (applied.active && !(library.preferences.source == "reanime" && sort == "year" && applied.extras.values.allSatisfy { $0.isEmpty })) || sort == "updated" || ["miruro", "animenosub", "linkani"].contains(library.preferences.source) }
     /// The list is worked out again only when what it is made from changes: the catalog index publishes its names and

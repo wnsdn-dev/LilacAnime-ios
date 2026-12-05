@@ -26,7 +26,7 @@ final class EpisodePlayerModel: ObservableObject {
     struct Toast: Equatable { let id = UUID(); let text: String }
     @Published private(set) var toast: Toast?
     func notify(_ text: String) { toast = Toast(text: text) }
-    /// desktop koreanFound: a Korean subtitle (a fansub, Linkkf's) was put on for this episode.
+    /// desktop koreanFound: a Korean subtitle (a fansub) was put on for this episode.
 
     private var koreanFound = false
     private var searchProvider = "kairan"
@@ -259,7 +259,7 @@ final class EpisodePlayerModel: ObservableObject {
     }
     /// The other sites' tracks of the episode (desktop loadMissingSubtitleTracks): asked once as it opens, so a Korean one
     /// can choose Animenosub's and Miruro's clean video, then listed and offered once found.
-    /// 애니24's, 링크애니's and Linkkf's Korean files (slower) are always asked too and join the list when they come; the
+    /// 애니24's and 링크애니's Korean files (slower) are always asked too and join the list when they come; the
     /// automatic subtitle waits for them only while RE:Anime and Miruro have no Korean track (desktop d8f7978).
     private func loadOtherTracks(library: LibraryStore, token: UUID) {
         otherTracks = []; otherTracksTask = nil
@@ -611,7 +611,7 @@ final class EpisodePlayerModel: ObservableObject {
         stopPrefetch(); cancelSubtitleBackground()
         let saved = EpisodeSubtitleStore.shared.list(item).first { $0.file == url }
         selectedProvider = provider ?? saved?.provider ?? "user"
-        if ["kairan", "csora", "anissia", "linkkf"].contains(selectedProvider) { koreanFound = true }
+        if ["kairan", "csora", "anissia"].contains(selectedProvider) { koreanFound = true }
         SubtitleFiles.repairEntities(url)
         sourceSubtitle = saved?.original ?? url; subtitle = url; engine.subtitle(url, translated: saved?.translated == true)
         EpisodeSubtitleStore.shared.save(url, item: item, provider: selectedProvider, translated: saved?.translated ?? false, original: saved?.original)
@@ -828,16 +828,12 @@ final class EpisodePlayerModel: ObservableObject {
     /// The tracks the stream brought (a downloaded episode's include the other sites' kept with it).
     var ownTracks: [RemoteSubtitle] { active?.subtitles ?? resolver.subtitles }
     /// The tracks listed under the track chip: RE:Anime's / Miruro's own and the other sites' of the same episode
-    /// (CrossSiteTrackPolicy). Linkkf's, 애니24's and 링크애니's own subtitle is not among them (the Linkkf chip, or 자동).
+    /// (CrossSiteTrackPolicy). 애니24's and 링크애니's own subtitle is not among them.
     var siteTracks: [RemoteSubtitle] { CrossSiteTrackPolicy.merged(own: CrossSiteTrackPolicy.listed(own: ownTracks, source: item.anime.source), other: otherTracks) }
-    /// Linkkf's own Korean subtitle, under its own chip.
-    var linkkfSubtitle: Bool { item.anime.source == "linkkf" && ownTracks.contains { !$0.crossSite } }
     /// Whether the track chip shows: the site's tracks (Re:Anime / Miruro) or the other sites' of the episode.
     var hasTrackList: Bool { !siteTracks.isEmpty }
-    /// The chip of the site's own subtitle on screen: Linkkf's, unless the subtitle is another site's track.
+    /// The chip of the site's own subtitle on screen, unless the subtitle is another site's track.
     private var trackChip: String? {
-        let crossSite = selectedTrackURL.map { url in siteTracks.contains { $0.url == url && $0.crossSite } } ?? false
-        if linkkfSubtitle && !crossSite { return "linkkf" }
         return hasTrackList ? "reanime" : nil
     }
     /// The sites the listed tracks come from ("Re:Anime", "Re:Anime·Miruro").
@@ -849,7 +845,7 @@ final class EpisodePlayerModel: ObservableObject {
         if pressedSource == "ai" && translation.running { return "ai" }
         guard subtitle != nil else { return "" }
         if currentSaved?.translated == true { return "ai" }
-        return ["linkkf", "provider", "reanime"].contains(selectedProvider) ? (trackChip ?? selectedProvider) : selectedProvider
+        return ["provider", "reanime"].contains(selectedProvider) ? (trackChip ?? selectedProvider) : selectedProvider
     }
     /// The list open under the chips: the one picked last, else the one of the subtitle on screen.
     var openSheet: String? {
@@ -894,8 +890,8 @@ final class EpisodePlayerModel: ObservableObject {
         // Re:Anime / Miruro: the site's own subtitle, never a machine translation (that is the AI 번역 chip): its Korean
         // track, else its best other track (Japanese, then the English dialogue), the rest listed under the chip. Pressing it
         // ends a series watched in machine translation (preferAI above), so its next episodes open with the site's track too.
-        if source == "reanime" || source == "linkkf" {
-            let tracks = source == "linkkf" ? ownTracks.filter { !$0.crossSite } : siteTracks
+        if source == "reanime" {
+            let tracks = siteTracks
             if let korean = tracks.first(where: DesktopSubtitlePolicy.isKorean) { chooseTrack(korean, library: library); return }
             if let track = DesktopSubtitlePolicy.translationTrack(tracks) ?? tracks.first { chooseTrack(track, library: library) }
             else { subtitleState = "사이트 자막 트랙이 없습니다." }
@@ -915,7 +911,7 @@ final class EpisodePlayerModel: ObservableObject {
         }
     }
     func chooseTrack(_ track: RemoteSubtitle, library: LibraryStore, translate: Bool = false) {
-        if pressedSource == nil || pressedFor != subtitle { pressedSource = linkkfSubtitle && !track.crossSite ? "linkkf" : "reanime"; pressedFor = subtitle }
+        if pressedSource == nil || pressedFor != subtitle { pressedSource = "reanime"; pressedFor = subtitle }
         selectedTrackURL = track.url
         importSubtitle(track.url, library: library, headers: track.headers ?? [:], translate: translate, provider: "reanime")
     }
@@ -1630,7 +1626,6 @@ struct EpisodePlayerView: View {
     /// The source cards; the site's own subtitle shows only on the source that has one.
     private var subtitleSources: [PSSource] {
         var sources: [PSSource] = []
-        if model.linkkfSubtitle { sources.append(PSSource(id: "linkkf", title: "Linkkf", detail: "사이트 자막")) }
         if model.hasTrackList { sources.append(PSSource(id: "reanime", title: model.trackSourceLabel, detail: "사이트 트랙")) }
         let korean = ["kairan": "Kairan", "csora": "Csora", "anissia": "Anissia"]
         for id in ["kairan", "csora", "anissia"] { sources.append(PSSource(id: id, title: korean[id] ?? id, detail: "한국어")) }

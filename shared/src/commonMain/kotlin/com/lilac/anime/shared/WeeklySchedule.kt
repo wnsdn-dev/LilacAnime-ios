@@ -37,7 +37,7 @@ internal class WeeklySchedule(private val repository: SourceRepository, private 
         try {
             val items = native(source, day, date, monday).sortedWith(compareBy<WeeklyScheduleEntry> { it.time.ifEmpty { "99:99" } }.thenBy { it.title })
             val timed = source in listOf("reanime", "miruro")
-            val label = mapOf("reanime" to "RE:Anime", "miruro" to "Miruro", "animenosub" to "Animenosub", "ohli24" to "애니24", "linkani" to "링크애니", "linkkf" to "Linkkf")[source]
+            val label = mapOf("reanime" to "RE:Anime", "miruro" to "Miruro", "animenosub" to "Animenosub", "ohli24" to "애니24", "linkani" to "링크애니")[source]
             WeeklyScheduleResult(items, true, timed, "$label · " + if (timed) "한국 시간" else if (source == "animenosub") "예상 업데이트" else if (source == "linkani") "요일별 분류" else "방영 목록")
                 .also { cache[key] = now to it }
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
@@ -121,9 +121,7 @@ internal class WeeklySchedule(private val repository: SourceRepository, private 
             }
             error("링크애니 방영표 페이지 한도 초과")
         }
-        val raw = Json.parseToJsonElement(repository.getText("https://linkkf1.5imgdarr.top/api/singlefilter.php", mapOf("categorytagid" to (21189 + (day + 6) % 7).toString(), "limit" to "200"))).jsonObject
-        check(raw["data"] is JsonArray)
-        return parseCatalog(raw).map(::entry)
+        error("지원하지 않는 영상 소스입니다: $source")
     }
     companion object {
         internal fun korea(value: String): String? = runCatching { (Instant.parse(value) + 9.hours).toString() }.getOrNull()

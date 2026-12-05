@@ -22,7 +22,7 @@ data class ExtraLink(val site: String, val url: String)
  * 작품 정보 더 보기 (desktop 19110b2 animeExtras): what AniList and MyAnimeList know of a work beyond the source's own page,
  * from one AniList request and one to Jikan (MAL): when the next episode airs ([nextEpisode] at [nextAiringAt], seconds
  * since 1970; 0 when none is announced), its trailer, main characters with their Japanese voices, related works (the
- * sources other than RE:Anime, Miruro and Linkkf list none), works recommended with it, tags without spoilers, official
+ * sources other than RE:Anime and Miruro list none), works recommended with it, tags without spoilers, official
  * and streaming sites, and the names of its opening and ending songs.
  */
 data class AnimeExtras(
@@ -35,8 +35,8 @@ data class AnimeExtras(
     companion object {
         val RELATION_NAMES = mapOf("PREQUEL" to "전편", "SEQUEL" to "후속편", "PARENT" to "본편", "SIDE_STORY" to "외전", "SPIN_OFF" to "스핀오프",
             "ALTERNATIVE" to "다른 버전", "SUMMARY" to "총집편", "COMPILATION" to "총집편", "CONTAINS" to "포함 작품", "CHARACTER" to "같은 캐릭터", "OTHER" to "기타")
-        /** Sources whose AniList id is their own (Re:Anime's and Miruro's catalogs, Linkkf's field), as CrossSiteTracks' TRUSTED_IDS. */
-        val TRUSTED = setOf("reanime", "miruro", "linkkf")
+        /** Sources whose AniList id is their own (Re:Anime's and Miruro's catalogs), as CrossSiteTracks' TRUSTED_IDS. */
+        val TRUSTED = setOf("reanime", "miruro")
     }
 }
 

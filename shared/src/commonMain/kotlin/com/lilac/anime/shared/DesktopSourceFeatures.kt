@@ -30,4 +30,3 @@ object DesktopReanimeParser {
     }.distinctBy { it.number }.sortedBy { it.number }
 }
 data class SourceSection(val name: String, val items: List<Anime>)
-data class SourceExtras(val views: String, val related: List<Anime>)

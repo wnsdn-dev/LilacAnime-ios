@@ -55,7 +55,7 @@ class OhliDirectTest {
         assertContentEquals(sami, Base64.decode(assertNotNull(track.contentBase64)))
     }
 
-    @Test fun linkaniKeepsTheVerifiedSubtitleAndLinkkfSkipsAnHtmlPage() = runTest {
+    @Test fun linkaniKeepsTheVerifiedSubtitleAndSkipsAnHtmlPage() = runTest {
         val vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n자막\n"
         val htmlHeaders = headersOf(HttpHeaders.ContentType, "text/html")
         val client = HttpClient(MockEngine { request ->
@@ -77,7 +77,7 @@ class OhliDirectTest {
         val track = assertNotNull(repository.linkaniEpisodeSubtitle("https://linkani.tv/episode"))
         assertEquals("vtt", track.format)
         assertEquals(vtt, Base64.decode(assertNotNull(track.contentBase64)).decodeToString())
-        assertNull(repository.verifiedProviderSubtitle("https://sub.test/blocked", mapOf("Referer" to "https://player.test/video"), "linkkf"))
+        assertNull(repository.verifiedProviderSubtitle("https://sub.test/blocked", mapOf("Referer" to "https://player.test/video"), "linkani"))
     }
 
     @Test fun remoteSubtitleDownloadsRecognizeTheBodyInsteadOfRelyingOnMimeType() {

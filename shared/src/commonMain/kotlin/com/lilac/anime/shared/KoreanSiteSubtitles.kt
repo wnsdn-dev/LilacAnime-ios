@@ -18,9 +18,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-// The Korean subtitle files of the Korean sites (애니24, 링크애니, Linkkf) for an episode played elsewhere, as tracks beside
+// The Korean subtitle files of the Korean sites (애니24, 링크애니) for an episode played elsewhere, as tracks beside
 // RE:Anime's and Miruro's (desktop d8f7978 korean-site-subtitles.cjs). Most of their videos have the Korean subtitle in
-// the picture: only an episode whose player hands a subtitle file (애니24's and 링크애니's raw videos, Linkkf's) gives one.
+// the picture: only an episode whose player hands a subtitle file (애니24's and 링크애니's raw videos) gives one.
 // Their shows are found by the work's Korean title (the sites' searches take nothing else) and checked on their own
 // page: the same Japanese title, or the same AniList entry. The files are timed for that site's video: put on, they are
 // synced to the one playing like any subtitle.
@@ -78,7 +78,7 @@ class KoreanSiteSubtitles(
     private val now: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
     private val timeoutMillis: Long = 10_000
 ) {
-    private companion object { val ORDER = listOf("ohli24", "linkani", "linkkf") }
+    private companion object { val ORDER = listOf("ohli24", "linkani") }
     private val matches = CrossSiteMatchCache(store, now)
     private val lock = Mutex()
     private val details = mutableMapOf<String, Pair<Long, KoreanSiteShow>>()
@@ -113,7 +113,7 @@ class KoreanSiteSubtitles(
         lock.withLock { files[key] = now() to track }
         return track
     }
-    /** The Korean sites' files of the episode (never the playing site's), in the order 애니24, 링크애니, Linkkf; each site is
+    /** The Korean sites' files of the episode (never the playing site's), in the order 애니24, 링크애니; each site is
      *  given its time (10 s), and one failing leaves the others. */
     suspend fun tracks(provider: String, anilistId: Int, native: String, koreanTitles: List<String>, number: Int): List<CrossSiteTrack> {
         if (anilistId <= 0 || number <= 0) return emptyList()
@@ -127,34 +127,5 @@ class KoreanSiteSubtitles(
                 }
             }.awaitAll().filterNotNull()
         }
-    }
-}
-
-/** Linkkf's subtitle comes only with its player page, which iOS opens in a hidden web view of its own (Swift
- *  KoreanSiteBrowser, desktop resolveLinkkfStream in a partition of its own). The answer is {"url", "headers"} or null. */
-interface KoreanSiteBrowser {
-    fun linkkfSubtitle(id: String, url: String, completion: (String?, String?) -> Unit)
-    fun cancel(id: String)
-}
-object KoreanSiteBrowserRegistry {
-    var browser: KoreanSiteBrowser? = null
-    private var sequence = 0L
-    internal suspend fun linkkfSubtitle(url: String): CrossSiteTrack? {
-        if (browser == null || !url.startsWith("http")) return null
-        return withContext(Dispatchers.Main) { ask(url) }
-    }
-    private suspend fun ask(url: String): CrossSiteTrack? {
-        val bridge = browser ?: return null
-        val id = (++sequence).toString()
-        val answer: String? = suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { bridge.cancel(id) }
-            bridge.linkkfSubtitle(id, url) { body, error ->
-                if (continuation.isActive) { if (error == null) continuation.resume(body) else continuation.resumeWithException(IllegalStateException(error)) }
-            }
-        }
-        val root = answer?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: return null
-        val file = (root["url"] as? JsonPrimitive)?.contentOrNull.orEmpty().takeIf { it.startsWith("http") } ?: return null
-        val headers = (root["headers"] as? JsonObject)?.mapValues { (_, value) -> (value as? JsonPrimitive)?.contentOrNull.orEmpty() }.orEmpty()
-        return CrossSiteTrack("한국어", file, "ko", "vtt", "linkkf", headers)
     }
 }

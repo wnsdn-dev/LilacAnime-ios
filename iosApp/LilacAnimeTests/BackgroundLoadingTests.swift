@@ -59,7 +59,7 @@ final class BackgroundLoadingTests: XCTestCase {
     }
     @MainActor func testDeferredDownloadIndexRestoresCompletedEntry() async throws {
         let file = try folder().appendingPathComponent("downloads.json")
-        let anime = SavedAnime(AnimeSnapshot.shared.decode(content: "{\"id\":\"fixture\",\"title\":\"테스트\"}"), source: "linkkf")
+        let anime = SavedAnime(AnimeSnapshot.shared.decode(content: "{\"id\":\"fixture\",\"title\":\"테스트\"}"), source: "reanime")
         let stream = ResolvedStream(label: "fixture", url: URL(string: "https://fixture.test/video.mp4")!, referer: "", headers: [:])
         var entry = DownloadEntry(id: "fixture", anime: anime, episodeID: "1", title: "1화", number: 1, watchURL: stream.url.absoluteString, stream: stream)
         entry.status = "완료"; entry.localFile = "video.mp4"
@@ -95,7 +95,7 @@ final class BackgroundLoadingTests: XCTestCase {
         let catalog = DesktopCatalog(directory: root, deferLoading: true)
         let matches = await catalog.search("별칭", source: "reanime")
         XCTAssertEqual(matches.map(\.id), ["fixture"])
-        let unrelated = await catalog.search("별칭", source: "linkkf")
+        let unrelated = await catalog.search("별칭", source: "reanime")
         XCTAssertTrue(unrelated.isEmpty)
         let variants = await catalog.variants("테스트")
         XCTAssertEqual(variants, ["Fixture Original"])

@@ -363,7 +363,7 @@ enum DeviceSyncMapping {
         var item: DeviceSyncPlan.Item = ["key": key, "src": "", "name": anime.title + " · " + entry.episodeTitle, "subtitleTitle": anime.title, "image": anime.poster,
                 "episode": ["provider": entry.anime.source, "url": entry.watchURL, "id": entry.episodeID, "number": Double(entry.episodeLabel) ?? Double(entry.number), "name": entry.episodeLabel,
                             "special": entry.episodeLabel.range(of: #"^\d+(?:\.\d+)?[a-z]?$"#, options: [.regularExpression, .caseInsensitive]) == nil],
-                "anime": animeItem(anime, source: entry.anime.source), "resolveKind": entry.anime.source == "linkkf" ? "linkkf" as Any : NSNull(),
+                "anime": animeItem(anime, source: entry.anime.source), "resolveKind": NSNull(),
                 "progress": progress, "updated": (entry.updatedAt.timeIntervalSince1970 * 1000).rounded(),
                 "ios": ["animeID": entry.anime.id, "episodeID": entry.episodeID, "title": entry.episodeTitle, "displayNumber": entry.episodeLabel, "position": entry.position, "duration": entry.duration, "snapshot": snapshot]]
         // Only when set, as the desktop writes it: the other items stay as they were (nothing to send again).

@@ -40,7 +40,7 @@ enum DesktopSubtitlePolicy {
     }
     /// main.cjs DOWNLOAD_KOREAN_SOURCES: the saved subtitles a download counts as Korean (a machine translation among them).
     static func downloadKorean(_ saved: SavedSubtitle) -> Bool {
-        saved.translated || ["kairan", "csora", "anissia", "linkkf", "user"].contains(saved.provider)
+        saved.translated || ["kairan", "csora", "anissia", "user"].contains(saved.provider)
     }
     static func burnedKorean(source: String, stream: ResolvedStream? = nil) -> Bool {
         // A stream said to have it in the picture has; 애니24's does, except a raw video whose player puts the Korean
@@ -51,7 +51,7 @@ enum DesktopSubtitlePolicy {
         return source == "linkani" && !(stream?.subtitles.contains(where: isKorean) ?? false)
     }
     static func siteKorean(source: String, tracks: [RemoteSubtitle], stream: ResolvedStream? = nil) -> Bool {
-        burnedKorean(source: source, stream: stream) || source == "linkkf" || tracks.contains(where: isKorean)
+        burnedKorean(source: source, stream: stream) || tracks.contains(where: isKorean)
     }
     static func shouldTranslateAlongside(source: String, siteKorean: Bool) -> Bool {
         false

@@ -34,23 +34,23 @@ class WeeklyScheduleTest {
             assertEquals(1, calls)
         } finally { repository.close() }
     }
-    @Test fun failureFallsBackButRetryRecoversAndSundayUsesLastLinkkfTag() = runTest {
+    @Test fun failureFallsBackButRetryRecovers() = runTest {
         var fail = true; var calls = 0
         val client = HttpClient(MockEngine { request ->
             if (request.url.host == "api.anissia.net") respond("""{"code":"ok","data":[{"animeNo":1,"subject":"Fallback","time":"01:00","status":"OFF"}]}""")
             else {
-                calls++; assertEquals("21195", request.url.parameters["categorytagid"]); assertEquals("200", request.url.parameters["limit"])
-                respond(if (fail) "{}" else """{"data":[]}""")
+                calls++
+                respond(if (fail) "{}" else """<div class="schedulepage sch_sunday"></div>""")
             }
         })
         val repository = SourceRepository(client)
         try {
-            val fallback = repository.weeklySchedule("linkkf", 0, "2026-10-18", "2026-10-12")
+            val fallback = repository.weeklySchedule("animenosub", 0, "2026-10-18", "2026-10-12")
             assertFalse(fallback.native); assertTrue(fallback.items.single().cancelled)
             fail = false
-            val result = repository.weeklySchedule("linkkf", 0, "2026-10-18", "2026-10-12")
+            val result = repository.weeklySchedule("animenosub", 0, "2026-10-18", "2026-10-12")
             assertTrue(result.native); assertFalse(result.timed); assertTrue(result.items.isEmpty())
-            repository.weeklySchedule("linkkf", 0, "2026-10-18", "2026-10-12")
+            repository.weeklySchedule("animenosub", 0, "2026-10-18", "2026-10-12")
             assertEquals(2, calls)
             assertFailsWith<IllegalArgumentException> { repository.weeklySchedule("unknown", 0, "2026-10-18", "2026-10-12") }
         } finally { repository.close() }

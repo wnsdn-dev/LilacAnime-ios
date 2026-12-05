@@ -83,7 +83,7 @@ final class DesktopSyncPortTests: XCTestCase {
         func saved(_ provider: String, translated: Bool = false) -> SavedSubtitle {
             SavedSubtitle(id: provider, episodeKey: "k", name: provider + ".ass", relativeFile: provider + ".ass", provider: provider, translated: translated, date: Date())
         }
-        for provider in ["kairan", "csora", "anissia", "linkkf", "user"] { XCTAssertTrue(DesktopSubtitlePolicy.downloadKorean(saved(provider)), provider) }
+        for provider in ["kairan", "csora", "anissia", "user"] { XCTAssertTrue(DesktopSubtitlePolicy.downloadKorean(saved(provider)), provider) }
         XCTAssertTrue(DesktopSubtitlePolicy.downloadKorean(saved("gemini", translated: true)))
         for provider in ["reanime", "jimaku", "download"] { XCTAssertFalse(DesktopSubtitlePolicy.downloadKorean(saved(provider)), provider) }
     }

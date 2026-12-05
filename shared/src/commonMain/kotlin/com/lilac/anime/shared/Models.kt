@@ -1,10 +1,13 @@
 package com.lilac.anime.shared
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 @Serializable
 data class Anime(
     val id: String = "",
-    /** AniList media ID supplied by Linkkf.app, when available. */
+    /** AniList media ID supplied by the source, when available. */
     val anilistId: Int? = null,
     /** MyAnimeList ID supplied directly by a source, when available. */
     val malId: Int? = null,
@@ -15,8 +18,7 @@ data class Anime(
     val backdrop: String = "",
     val genres: List<String> = emptyList(),
     val description: String = "",
-    // Linkkf detail metadata (single.php / singlefilter.php)
-    val airedDate: String = "",
+        val airedDate: String = "",
     val year: String = "",
     val season: String = "",
     val updatedAt: String = "",
@@ -31,11 +33,6 @@ data class Anime(
     val native: String = "",
     val synonyms: String = "",
     val note: String = "",
-    val seasonTypeTagIds: List<Int> = emptyList(),
-    val studioTagIds: List<Int> = emptyList(),
-    val sourceTagIds: List<Int> = emptyList(),
-    val yearTagId: Int? = null,
-    val seriesTagIds: List<Int> = emptyList(),
     val detailUrl: String = "",
     val episodes: List<Episode> = emptyList(),
     val dubEpisodes: List<Episode> = emptyList(),
@@ -57,6 +54,13 @@ data class ReAnimeRelated(
 )
 
 @Serializable
+/** A server tab of a show's episode list (애니24's tabs, Miruro's single list). */
+data class EpisodeServer(val id: Int, val name: String, val episodes: List<Episode>)
+
+internal fun JsonObject.text(vararg keys: String): String =
+    keys.firstNotNullOfOrNull { (this[it] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+
+@Serializable
 data class Episode(
     val id: String,
     val number: Int,
@@ -64,7 +68,7 @@ data class Episode(
     val description: String = "",
     val videoUrl: String? = null,
     val vttUrl: String? = null,
-    // Linkkf/Re:Anime 회차명이 4a, 5a처럼 숫자+문자로 제공되는 경우를 보존한다.
+    // Re:Anime 회차명이 4a, 5a처럼 숫자+문자로 제공되는 경우를 보존한다.
     // number는 기존 진행률/자막 API 호환을 위해 숫자 부분만 유지한다.
     val displayNumber: String = number.toString(),
     // Re:Anime 상세회차에서 제공하는 추가 메타데이터.

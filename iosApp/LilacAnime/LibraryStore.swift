@@ -180,6 +180,8 @@ final class LibraryStore: ObservableObject {
             if let state {
                 preferences = state.preferences; favorites = state.favorites; history = state.history; subtitleChoices = state.subtitles ?? [:]
                 aiSubtitleSeries = state.aiSubtitleSeries ?? [:]
+                // Linkkf closed for good in 2026: its users land on 링크애니, the clone that carries its catalogue.
+                if preferences.source == "linkkf" { preferences.source = "linkani" }
                 // Existing custom prompts and sampling values remain active after upgrading.
                 if preferences.modelSampling == nil { preferences.modelSampling = false }
             }

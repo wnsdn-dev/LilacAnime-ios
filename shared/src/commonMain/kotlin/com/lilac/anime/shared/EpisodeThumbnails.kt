@@ -14,7 +14,7 @@ import kotlinx.serialization.json.*
 
 /**
  * 회차 썸네일 for the episode lists (the player's 회차 panel, 이어서 보기's sheet) where the source has none (Animenosub,
- * Linkkf, 애니24, 링크애니, some Re:Anime episodes), as desktop 0.5.55 main.cjs episodeThumbnails: AniList's streaming
+ * 애니24, 링크애니, some Re:Anime episodes), as desktop 0.5.55 main.cjs episodeThumbnails: AniList's streaming
  * episodes ("Episode 3 - …", most recent series) and Kitsu's episode pictures (older ones too), found through Kitsu's
  * mapping of the work's MAL or AniList id. AniList is asked by the id it knows, else by the English or Japanese title.
  * Episode number -> picture; Kitsu up to 600 episodes (20 a page, five pages at a time).

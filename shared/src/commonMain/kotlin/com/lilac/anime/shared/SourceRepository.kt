@@ -1,7 +1,6 @@
 package com.lilac.anime.shared
 import com.fleeksoft.ksoup.Ksoup
 import com.lilac.anime.shared.ported.*
-import io.ktor.client.request.forms.submitForm
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.*
@@ -12,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
-enum class AnimeSource(val key: String) { LINKKF("linkkf"), REANIME("reanime"), ANIMENOSUB("animenosub"), MIRURO("miruro"), OHLI24("ohli24"), LINKANI("linkani") }
+enum class AnimeSource(val key: String) { REANIME("reanime"), ANIMENOSUB("animenosub"), MIRURO("miruro"), OHLI24("ohli24"), LINKANI("linkani") }
 data class BrowseFilter(val genres: List<String> = emptyList(), val year: String = "", val season: String = "", val format: String = "", val status: String = "", val studio: String = "", val sort: String = "", val extras: Map<String, String> = emptyMap())
 
 data class CatalogFilterOption(val value: String, val label: String)
@@ -48,7 +47,6 @@ class DetailMemory {
 }
 class SourceRepository(private val client: HttpClient, private val details: DetailMemory? = null) {
     constructor() : this(newSharedClient(), DetailMemory.shared)
-    private val linkkf = LinkkfRepository(client)
     private val desktop = DesktopSourceRepository(client)
     private val weeklySchedule = WeeklySchedule(this, desktop)
     suspend fun weeklySchedule(source: String, day: Int, date: String, monday: String) = weeklySchedule.load(source, day, date, monday)
@@ -99,9 +97,7 @@ class SourceRepository(private val client: HttpClient, private val details: Deta
                 if ((filter.status.isNotBlank() || filter.season.isNotBlank()) && filter.extras["status"] != "upcoming") document.select("article.bs").filter { it.select(".ans-status-ribbon").text().contains("upcoming", true) }.forEach { it.remove() }
                 AnimenosubParser.parseAnimeList(if(filtered) Ksoup.parse(document.select("article.bs").joinToString("\n") { it.outerHtml() }, path) else document)
             }
-            else -> if (query.isNotBlank()) linkkf.search(query, page, filter)
-                    else if (filter.genres.isNotEmpty() || filter.year.isNotBlank() || filter.format.isNotBlank()) linkkf.filtered(page, filter)
-                    else linkkf.home(page)
+            else -> error("지원하지 않는 영상 소스입니다: $source")
         }
     }
     suspend fun detail(summary: Anime, source: String): SourceDetail =
@@ -135,11 +131,7 @@ class SourceRepository(private val client: HttpClient, private val details: Deta
                 val anime = AnimenosubParser.parseAnimeDetail(Ksoup.parse(getText(url), url), summary)
                 SourceDetail(anime, listOf(EpisodeServer(1, "Animenosub", anime.episodes)))
             }
-            else -> {
-                val anime = async { linkkf.detail(summary.id) }
-                val servers = async { linkkf.servers(summary.id) }
-                SourceDetail(anime.await(), servers.await())
-            }
+            else -> error("지원하지 않는 영상 소스입니다: $source")
         }
     }
     suspend fun filters(source: String): SourceFilters = filterCache[source]?.takeIf { Clock.System.now().toEpochMilliseconds() - it.first < 600000 }?.second ?: when (source) {
@@ -149,7 +141,6 @@ class SourceRepository(private val client: HttpClient, private val details: Deta
             val root = Json.parseToJsonElement(raw).jsonObject
             SourceFilters(it.genres, it.years, root.obj("facets").obj("format").keys.toList().ifEmpty { it.formats }, it.statuses, listOf("WINTER", "SPRING", "SUMMER", "FALL"), it.studios, supportsYear = true, supportsSeason = true, sorts = listOf("popular", "year", "updated", "score"), extraFilters = DesktopCatalogTaxonomy.reanime(root), note = "태그·상태·국가·더빙·등급 등을 선택하세요. 제작사·등장인물·제작진은 사이트의 영문 분류명을 입력하세요.")
         }
-        "linkkf" -> linkkf.filters().let { it.copy(supportsYear = it.years.isNotEmpty(), note = "연도는 Linkkf 분류를 따릅니다. 별도의 분기 정보는 제공하지 않습니다.") }
         "animenosub" -> DesktopCatalogTaxonomy.animenosub(getText("https://animenosub.to/anime/"))
         "miruro" -> DesktopCatalogTaxonomy.miruro()
         "linkani" -> DesktopCatalogTaxonomy.linkani(getText("https://linkani.tv/list/2/"))
@@ -224,18 +215,16 @@ class SourceRepository(private val client: HttpClient, private val details: Deta
             titles.distinct().take(3).map { title ->
                 async { try { browse(site, title) } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() } }
             }.awaitAll().flatten()
-        }.map { KoreanSiteHit(if (site == "linkkf") it.id else it.detailUrl, it.title) }.filter { it.ref.isNotBlank() }.distinctBy { it.ref }
+        }.map { KoreanSiteHit(it.detailUrl, it.title) }.filter { it.ref.isNotBlank() }.distinctBy { it.ref }
         override suspend fun detail(ref: String): KoreanSiteShow {
-            val found = this@SourceRepository.detail(if (site == "linkkf") Anime(id = ref, source = site) else Anime(id = ref, detailUrl = ref, source = site), site)
+            val found = this@SourceRepository.detail(Anime(id = ref, detailUrl = ref, source = site), site)
             val episodes = found.servers.firstOrNull()?.episodes ?: found.anime.episodes
             return KoreanSiteShow(found.anime.anilistId, found.anime.native, episodes.map(KoreanSiteRules::episode))
         }
         override suspend fun subtitle(episode: KoreanSiteEpisode): CrossSiteTrack? = when (site) {
             "ohli24" -> desktop.ohliEpisodeSubtitle(episode.url)
             "linkani" -> desktop.linkaniEpisodeSubtitle(episode.url)
-            else -> KoreanSiteBrowserRegistry.linkkfSubtitle(episode.url)?.let { track ->
-                desktop.verifiedProviderSubtitle(track.url, track.headers, site)
-            }
+            else -> null
         }
     }
     private val crossSite by lazy {
@@ -244,12 +233,12 @@ class SourceRepository(private val client: HttpClient, private val details: Deta
             override suspend fun reanimeTracks(anilistId: Int, number: Int) = desktop.reanimeSubtitleTracks(anilistId, number)
             override suspend fun miruroId(anilistId: Int, titles: List<String>) = desktop.miruroIdByAnilist(anilistId, titles)
             override suspend fun miruroTracks(miruroId: String, number: Int) = desktop.miruroSubtitleTracks(miruroId, number)
-        }, koreanSites = KoreanSiteSubtitles(listOf("ohli24", "linkani", "linkkf").associateWith(::koreanSite)))
+        }, koreanSites = KoreanSiteSubtitles(listOf("ohli24", "linkani").associateWith(::koreanSite)))
     }
     /** The same episode's subtitle tracks on the other sites (RE:Anime, Miruro; never the one playing; desktop 77e3d7e). */
     suspend fun crossSiteTracks(anime: Anime, provider: String, number: Int, special: Boolean, dub: Boolean) =
         crossSite.tracks(CrossSiteWork.of(anime, provider), number, special, dub)
-    /** 애니24's, 링크애니's and Linkkf's Korean subtitle files of the same episode (slower; desktop d8f7978). */
+    /** 애니24's and 링크애니's Korean subtitle files of the same episode (slower; desktop d8f7978). */
     suspend fun koreanSiteTracks(anime: Anime, provider: String, number: Int, special: Boolean, dub: Boolean, koreanTitles: List<String>) =
         crossSite.koreanSiteTracks(CrossSiteWork.of(anime, provider), number, special, dub, koreanTitles)
     suspend fun top(period: String) = ReAnimeHarParser.parseTop(getText(ReAnimeHost.WEB + "/api/v1/top/anime", mapOf("period" to period, "limit" to "20")))
@@ -270,9 +259,6 @@ class SourceRepository(private val client: HttpClient, private val details: Deta
                 SourceSection("Jikan 인기 작품 정보", DesktopMetadataFallback.parse(kotlinx.serialization.json.Json.parseToJsonElement(getText("https://api.jikan.moe/v4/top/anime", mapOf("limit" to "20"))).jsonObject)))
         }
     private suspend fun primarySections(source: String): List<SourceSection> {
-        if (source == "linkkf") return listOf("PV" to "5086", "극장판" to "5061", "16+" to "5085").map { (name, tag) ->
-            SourceSection(name, linkkf.filtered(1, BrowseFilter(format = tag)))
-        }
         // Asked for together (desktop 0.5.57+: the home's lists load at once, not one after another).
         return coroutineScope {
             val season = async { homeShows(source, true) }
@@ -307,23 +293,7 @@ class SourceRepository(private val client: HttpClient, private val details: Deta
     /** AniList and MAL ids of a work by its original title (and year), as its detail page looks them up. */
     suspend fun nativeIDs(native: String, year: String): Pair<Int?, Int?>? = desktop.lookupNativeIDs(native, year)
     suspend fun sourceSchedule(source: String, day: Int): List<Anime> {
-        if (source == "linkkf") return parseCatalog(kotlinx.serialization.json.Json.parseToJsonElement(getText("https://linkkf1.5imgdarr.top/api/singlefilter.php", mapOf("categorytagid" to (21189 + day.coerceIn(0,6)).toString(), "limit" to "50"))))
         return homeShows(source, false)
-    }
-    suspend fun recordView(anime: Anime): SourceExtras {
-        if (anime.source != "linkkf" || !Regex("^\\d+$").matches(anime.id)) return SourceExtras("", emptyList())
-        try { client.submitForm("https://linkkf1.5imgdarr.top/api/view.php",
-            parametersOf("action" to listOf("record"), "id" to listOf(anime.id))) { header("Referer", "https://linkkf.app/up/" + anime.id + "/") } }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { }
-        return extras(anime)
-    }
-    suspend fun extras(anime: Anime): SourceExtras {
-        if (anime.source != "linkkf" && anime.seriesTagIds.isEmpty()) return SourceExtras("", emptyList())
-        val rows = anime.seriesTagIds.flatMap { tag ->
-            parseCatalog(kotlinx.serialization.json.Json.parseToJsonElement(getText("https://linkkf1.5imgdarr.top/api/singlefilter.php", mapOf("postanisstagid" to tag.toString(), "limit" to "25"))))
-        }.filter { it.id != anime.id }.distinctBy { it.id }
-        val stats = try { kotlinx.serialization.json.Json.parseToJsonElement(getText("https://linkkf1.5imgdarr.top/api/view.php", mapOf("action" to "get", "id" to anime.id))).jsonObject.obj("data").text("total_views") } catch (e: CancellationException) { throw e } catch (_: Exception) { "" }
-        return SourceExtras(stats, rows)
     }
     fun close() = client.close()
 }

@@ -71,12 +71,11 @@ class CrossSiteTracksTest {
         assertTrue(state.writes.last().contains("\"ohli24:x\"") && state.writes.last().contains("\"161645\""))
     }
 
-    @Test fun miruroAndLinkkfIdsAreUsedAsTheyAreAndOhli24IdsAreCheckedByTheJapaneseTitleFirst() = runTest {
+    @Test fun miruroIdsAreUsedAsTheyAreAndOhli24IdsAreCheckedByTheJapaneseTitleFirst() = runTest {
         val state = Harness(mapOf("薬屋のひとりごと" to listOf(media(161645, "薬屋のひとりごと", 2023))))
         state.lookup.tracks(CrossSiteWork("miruro", "m", native = "薬屋のひとりごと", anilistId = 999), 1)
-        state.lookup.tracks(CrossSiteWork("linkkf", "l", anilistId = 998), 1)
         state.lookup.tracks(CrossSiteWork("ohli24", "o", native = "薬屋のひとりごと", year = "2023", anilistId = 777), 1)
-        assertEquals(listOf("999:1", "998:1", "161645:1"), state.asked)
+        assertEquals(listOf("999:1", "161645:1"), state.asked)
         assertEquals(listOf("薬屋のひとりごと"), state.searches)
     }
 
@@ -105,13 +104,13 @@ class CrossSiteTracksTest {
         assertEquals(listOf("m-ko"), state.lookup.tracks(CrossSiteWork("reanime", "r", anilistId = 7), 1).map { it.url }); assertEquals(emptyList(), state.asked)
         assertEquals(listOf("ja-7-1"), state.lookup.tracks(CrossSiteWork("miruro", "mid", anilistId = 7), 1).map { it.url })
         val failing = Harness(miruro = "mid" to emptyList(), miruroFails = true)
-        assertEquals(listOf("ja-8-3"), failing.lookup.tracks(CrossSiteWork("linkkf", "l", anilistId = 8), 3).map { it.url })
+        assertEquals(listOf("ja-8-3"), failing.lookup.tracks(CrossSiteWork("animenosub", "l", anilistId = 8), 3).map { it.url })
     }
 
     @Test fun aShowMiruroDoesNotHaveIsRememberedAsMissing() = runTest {
         val state = Harness(miruro = null to emptyList())
-        state.lookup.tracks(CrossSiteWork("linkkf", "l", anilistId = 8), 1)
-        state.lookup.tracks(CrossSiteWork("linkkf", "l", anilistId = 8), 2)
+        state.lookup.tracks(CrossSiteWork("animenosub", "l", anilistId = 8), 1)
+        state.lookup.tracks(CrossSiteWork("animenosub", "l", anilistId = 8), 2)
         assertEquals(1, state.miruroAsked.count { it.startsWith("id") })
     }
 

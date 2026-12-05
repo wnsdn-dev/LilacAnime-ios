@@ -12,7 +12,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
-// Subtitle tracks for an episode played on another site (애니24, 링크애니, Linkkf, Animenosub, a Miruro episode without
+// Subtitle tracks for an episode played on another site (애니24, 링크애니, Animenosub, a Miruro episode without
 // tracks of its own; desktop 77e3d7e cross-site-tracks.cjs): RE:Anime serves an episode's tracks by its AniList entry and
 // number alone (/api/flix/<anilistId>/<n>), so the work is found on AniList by the site's Japanese title and air year
 // (else its English title) and the tracks are asked for by that; Miruro's by a title search matched on that entry.
@@ -230,10 +230,10 @@ class CrossSiteTrackLookup(
     private val koreanSites: KoreanSiteSubtitles? = null
 ) {
     private companion object {
-        // Sites whose AniList id is the site's own (Re:Anime's and Miruro's catalogs, Linkkf's field). 애니24's and 링크애니's
+        // Sites whose AniList id is the site's own (Re:Anime's and Miruro's catalogs). 애니24's and 링크애니's
         // come from a looser lookup (any show of the same year when the title does not match), so theirs is checked again
         // by the Japanese title.
-        val TRUSTED_IDS = setOf("reanime", "miruro", "linkkf")
+        val TRUSTED_IDS = setOf("reanime", "miruro")
     }
     private val lock = Mutex()
     private val matches = CrossSiteMatchCache(store, now)
@@ -269,7 +269,7 @@ class CrossSiteTrackLookup(
         if (entry.id?.toIntOrNull() == null || (entry.episodes != null && number > entry.episodes)) return null
         return entry
     }
-    /** The Korean sites' files of the episode (애니24, 링크애니, Linkkf; never the one playing; desktop d8f7978), asked apart
+    /** The Korean sites' files of the episode (애니24, 링크애니; never the one playing; desktop d8f7978), asked apart
      *  from tracks() because they come slower. koreanTitles: the work's Korean titles, what those sites are searched by. */
     suspend fun koreanSiteTracks(work: CrossSiteWork, number: Int, special: Boolean = false, dub: Boolean = false, koreanTitles: List<String>): List<CrossSiteTrack> {
         val sites = koreanSites ?: return emptyList()

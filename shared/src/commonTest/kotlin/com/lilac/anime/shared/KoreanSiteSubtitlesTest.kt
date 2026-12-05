@@ -41,8 +41,8 @@ class KoreanSiteSubtitlesTest {
                           val files: Map<String, String> = emptyMap(), val catalog: String? = null, val failSubtitle: Boolean = false, val slow: String? = null) : CrossSiteCacheStore {
         val calls = mutableListOf<String>(); val writes = mutableListOf<String>()
         fun site(name: String) = object : KoreanSiteSource {
-            override suspend fun byAnilist(anilistId: Int, native: String): String? { if (name != "linkkf") return null; calls += "linkkf id $anilistId"; return catalog }
-            override suspend fun search(titles: List<String>): List<KoreanSiteHit> { calls += "$name search ${titles.joinToString("|")}"; return if (name == "linkkf") emptyList() else search[name].orEmpty() }
+            override suspend fun byAnilist(anilistId: Int, native: String): String? { if (name != "linkani") return null; calls += "linkani id $anilistId"; return catalog }
+            override suspend fun search(titles: List<String>): List<KoreanSiteHit> { calls += "$name search ${titles.joinToString("|")}"; return if (name == "linkani") emptyList() else search[name].orEmpty() }
             override suspend fun detail(ref: String): KoreanSiteShow { calls += "$name detail $ref"; return details[ref] ?: error("no page") }
             override suspend fun subtitle(episode: KoreanSiteEpisode): CrossSiteTrack? {
                 calls += "$name file ${episode.url}"
@@ -51,7 +51,7 @@ class KoreanSiteSubtitlesTest {
                 return files[episode.url]?.let { CrossSiteTrack("x", it, "und", "vtt", "x", mapOf("Referer" to name)) }
             }
         }
-        val korean = KoreanSiteSubtitles(listOf("ohli24", "linkani", "linkkf").associateWith(::site), { this }, { 1_000_000L }, 200)
+        val korean = KoreanSiteSubtitles(listOf("ohli24", "linkani").associateWith(::site), { this }, { 1_000_000L }, 200)
         override fun read(): String? = writes.lastOrNull()
         override fun write(value: String) { writes += value }
     }
@@ -77,18 +77,18 @@ class KoreanSiteSubtitlesTest {
     }
 
     @Test fun aCatalogThatNamesTheAnilistEntryIsUsedWithoutASearch() = runTest {
-        val state = Harness(catalog = "post9", details = mapOf("post9" to page(native)), files = mapOf("$native-1" to "https://linkkf.test/sub.vtt"))
-        assertEquals(listOf("linkkf"), state.korean.tracks("reanime", 161645, native, titles, 1).map { it.origin })
-        assertTrue("linkkf id 161645" in state.calls); assertFalse(state.calls.any { it.startsWith("linkkf search") })
+        val state = Harness(catalog = "post9", details = mapOf("post9" to page(native)), files = mapOf("$native-1" to "https://linkani.test/sub.vtt"))
+        assertEquals(listOf("linkani"), state.korean.tracks("reanime", 161645, native, titles, 1).map { it.origin })
+        assertTrue("linkani id 161645" in state.calls); assertFalse(state.calls.any { it.startsWith("linkani search") })
     }
 
     @Test fun thePlayingSiteIsNotAskedAndAFailingOrSlowSiteLeavesTheOthers() = runTest {
-        val state = Harness(catalog = "post9", details = mapOf("post9" to page(native)), files = mapOf("$native-1" to "https://linkkf.test/sub.vtt"))
-        assertEquals(emptyList(), state.korean.tracks("linkkf", 161645, native, titles, 1))
+        val state = Harness(catalog = "post9", details = mapOf("post9" to page(native)), files = mapOf("$native-1" to "https://linkani.test/sub.vtt"))
+        assertEquals(emptyList(), state.korean.tracks("linkani", 161645, native, titles, 1))
         assertEquals(emptyList(), Harness(catalog = "post9", details = mapOf("post9" to page(native)), failSubtitle = true).korean.tracks("reanime", 161645, native, titles, 1))
         val slow = Harness(search = mapOf("ohli24" to listOf(KoreanSiteHit("o2", "약사의 혼잣말 2기"))), catalog = "post9",
             details = mapOf("o2" to page(native), "post9" to page(native)), files = mapOf("$native-1" to "https://x.test/sub.vtt"), slow = "ohli24")
-        assertEquals(listOf("linkkf"), slow.korean.tracks("reanime", 161645, native, titles, 1).map { it.origin })
+        assertEquals(listOf("linkani"), slow.korean.tracks("reanime", 161645, native, titles, 1).map { it.origin })
     }
 
     @Test fun theKoreanSitesAreAskedApartFromReanimeAndMiruroForTheNumberedEntryOnly() = runTest {
@@ -106,7 +106,7 @@ class KoreanSiteSubtitlesTest {
             override suspend fun miruroTracks(miruroId: String, number: Int) = emptyList<CrossSiteTrack>()
         }
         val lookup = CrossSiteTrackLookup(sources, { null }, { 1_000_000L }, KoreanSiteSubtitles(mapOf("ohli24" to koreanSite), { null }, { 1_000_000L }))
-        val work = CrossSiteWork("linkkf", "l", anilistId = 8)
+        val work = CrossSiteWork("animenosub", "l", anilistId = 8)
         // RE:Anime's Korean track does not keep them from being asked, nor are they part of its (faster) answer.
         assertEquals(listOf("ko"), lookup.tracks(work, 1).map { it.url })
         assertEquals(listOf("ohli24"), lookup.koreanSiteTracks(work, 1, koreanTitles = listOf("작품")).map { it.origin })

@@ -36,7 +36,6 @@ final class EpisodePickerTests: XCTestCase {
         XCTAssertEqual(key("linkani", "19848", ["number": 3, "name": "3", "url": "https://linkani.tv/watch/19848/a1/k3/"]), "19848:19848_ep_3")
         XCTAssertEqual(key("ohli24", "슬라임", ["number": 5, "name": "5", "url": "https://ani.ohli24.com/e/" + "슬라임 5화".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!]),
                        "ohli24:슬라임:ohli24:슬라임:슬라임 5화")
-        XCTAssertEqual(key("linkkf", "1", ["number": 1, "name": "1", "url": "x"]), "")
     }
 
     private func fromPhone(_ number: Int, progress: Double, updated: Double) -> [String: Any] {

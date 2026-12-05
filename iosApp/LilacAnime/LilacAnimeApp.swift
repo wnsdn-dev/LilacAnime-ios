@@ -13,7 +13,6 @@ struct LilacAnimeApp: App {
     init() {
         MiruroTransportRegistry.shared.transport = MiruroBrowser.shared
         CrossSiteCacheRegistry.shared.store = CrossSiteDiskCache.shared
-        KoreanSiteBrowserRegistry.shared.browser = KoreanSiteBrowserBridge.shared
     }
     var body: some Scene {
         WindowGroup {
@@ -21,9 +20,9 @@ struct LilacAnimeApp: App {
                 if !restored {
                     ProgressView("저장된 목록 불러오는 중…")
                 } else if UIShowcase.enabled && UIShowcase.screen == "detail" {
-                    NavigationStack { DetailView(summary: UIShowcase.anime, source: "linkkf") }
+                    NavigationStack { DetailView(summary: UIShowcase.anime, source: "linkani") }
                 } else if UIShowcase.enabled && ["player", "player-settings", "player-settings-1", "player-settings-2", "player-fit-contain", "player-fit-cover", "player-fit-stretch"].contains(UIShowcase.screen) {
-                    NavigationStack { EpisodePlayerView(item: PlaybackItem(anime: SavedAnime(UIShowcase.anime, source: "linkkf"), episode: UIShowcase.anime.episodes[0])) }
+                    NavigationStack { EpisodePlayerView(item: PlaybackItem(anime: SavedAnime(UIShowcase.anime, source: "linkani"), episode: UIShowcase.anime.episodes[0])) }
                 } else if UIShowcase.enabled && UIShowcase.screen == "models" {
                     NavigationStack { LocalModelsView() }
                 } else if UIShowcase.enabled && UIShowcase.screen == "catalog" {

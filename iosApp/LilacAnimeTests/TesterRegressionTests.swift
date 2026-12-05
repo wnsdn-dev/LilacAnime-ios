@@ -28,7 +28,7 @@ final class TesterRegressionTests: XCTestCase {
     @MainActor func testDownloadTapQueuesOnceAndReportsDuplicate() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let anime = SavedAnime(AnimeSnapshot.shared.decode(content: "{\"id\":\"\(UUID().uuidString)\",\"title\":\"테스트\",\"episodes\":[{\"id\":\"1\",\"number\":1,\"title\":\"1화\"}]}"), source: "linkkf")
+        let anime = SavedAnime(AnimeSnapshot.shared.decode(content: "{\"id\":\"\(UUID().uuidString)\",\"title\":\"테스트\",\"episodes\":[{\"id\":\"1\",\"number\":1,\"title\":\"1화\"}]}"), source: "reanime")
         let item = PlaybackItem(anime: anime, episode: anime.anime.episodes[0])
         let store = DownloadStore(index: folder.appendingPathComponent("index.json"), restoreSession: false)
         XCTAssertEqual(store.resolver.webView.bounds.width, 960)

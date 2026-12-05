@@ -631,9 +631,9 @@ final class DownloadStore: ObservableObject {
         let burned = DesktopSubtitlePolicy.burnedKorean(source: entry.anime.source, stream: entry.stream)
         if preferences.downloadSubtitles != false {
             // The other sites' tracks of the episode (RE:Anime's, Miruro's): all of them when the site has no track list,
-            // else a Korean one beside the site's own (다른 사이트 자막 트랙도 찾기). Linkkf's, 애니24's and 링크애니's own
+            // else a Korean one beside the site's own (다른 사이트 자막 트랙도 찾기). 애니24's and 링크애니's own
             // Korean subtitle is the episode's subtitle, not a track: the other sites' tracks are all kept beside it.
-            // 애니24's, 링크애니's and Linkkf's Korean files are kept too, beside a site's own Korean track as well (d8f7978).
+            // 애니24's and 링크애니's Korean files are kept too, beside a site's own Korean track as well (d8f7978).
             var episodeTracks = entry.stream.subtitles
             let listed = CrossSiteTrackPolicy.listed(own: episodeTracks, source: entry.anime.source)
             if preferences.otherSiteTracks != false, entry.anime.source != "local" {

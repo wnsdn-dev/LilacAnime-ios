@@ -24,7 +24,7 @@ final class SubtitleSearchCache {
 @MainActor
 final class KoreanSearch {
     struct Pick { let file: URL; let provider: String; let track: RemoteSubtitle? }
-    static let slowSites: Set<String> = ["ohli24", "linkani", "linkkf"]
+    static let slowSites: Set<String> = ["ohli24", "linkani"]
     private let item: PlaybackItem, preferences: AppPreferences
     private let others: () -> [RemoteSubtitle]
     private weak var preparer: DesktopSubtitlePreparer?
@@ -148,12 +148,12 @@ final class DesktopSubtitlePreparer {
             if let result = try await translationSource(item, tracks: tracks, preferences: preferences, later: otherTracks) { return result }
         }
         if let preferred = DesktopSubtitlePolicy.preferredSaved(saved, preferred: preferences.subtitleProvider), let file = preferred.file { return (file, preferred.provider) }
-        // desktop ensureSubtitle: the stream's own subtitle (Linkkf's, 링크애니's and 애니24's file is the Korean one
+        // desktop ensureSubtitle: the stream's own subtitle (링크애니's and 애니24's file is the Korean one
         // itself; a downloaded episode's was picked when it was saved), then any saved file.
-        let siteFile = ["linkkf", "linkani", "ohli24"].contains(item.anime.source)
+        let siteFile = ["linkani", "ohli24"].contains(item.anime.source)
         for track in tracks where !track.crossSite && (siteFile || DesktopSubtitlePolicy.isKorean(track)) {
             try Task.checkCancellation()
-            if let files = try? await SubtitleFiles.prepare(track.url, headers: track.headers ?? [:]), let file = select(files, item: item, offsets: []) { return (file, item.anime.source == "linkkf" ? "linkkf" : "reanime") }
+            if let files = try? await SubtitleFiles.prepare(track.url, headers: track.headers ?? [:]), let file = select(files, item: item, offsets: []) { return (file, "reanime") }
         }
         for local in item.localSubtitles { if await SubtitleFiles.isKorean(local) { return (local, "download") } }
         if let local = item.localSubtitles.first { return (local, "download") }
@@ -161,7 +161,7 @@ final class DesktopSubtitlePreparer {
         if let korean {
             // desktop: the other site's Korean track and the blogs' are asked at once, and whatever Korean one is there
             // after a short wait (2.5 s) goes on, the other site's first. A work whose Korean subtitle came last time from a
-            // slow site (애니24, 링크애니, Linkkf: their pages are read) waits for it 16 s. The cloud translation costs a
+            // slow site (애니24, 링크애니: their pages are read) waits for it 16 s. The cloud translation costs a
             // request, so it waits until both have answered (16 s at most); the local AI and Whisper start at once. A
             // Korean subtitle coming after this returns takes the place of the translation, the Whisper subtitle or none
             // (the player's upgradeToLateKorean).
@@ -206,12 +206,12 @@ final class DesktopSubtitlePreparer {
     private func downloadSubtitle(_ item: PlaybackItem, saved: [SavedSubtitle], tracks: [RemoteSubtitle], preferences: AppPreferences, otherTracks: Task<[RemoteSubtitle], Never>?) async throws -> (URL, String)? {
         let preferred = DesktopSubtitlePolicy.preferredSaved(saved, preferred: preferences.subtitleProvider)
         if let preferred, DesktopSubtitlePolicy.downloadKorean(preferred), let file = preferred.file { return (file, preferred.provider) }
-        // The stream's own subtitle (desktop stream.subtitleUrl): a Korean track; Linkkf's, 링크애니's and 애니24's file is
+        // The stream's own subtitle (desktop stream.subtitleUrl): a Korean track; 링크애니's and 애니24's file is
         // the Korean subtitle itself.
-        let siteFile = ["linkkf", "linkani", "ohli24"].contains(item.anime.source)
+        let siteFile = ["linkani", "ohli24"].contains(item.anime.source)
         for track in tracks where !track.crossSite && (siteFile || DesktopSubtitlePolicy.isKorean(track)) {
             try Task.checkCancellation()
-            if let files = try? await SubtitleFiles.prepare(track.url, headers: track.headers ?? [:]), let file = select(files, item: item, offsets: []) { return (file, item.anime.source == "linkkf" ? "linkkf" : "reanime") }
+            if let files = try? await SubtitleFiles.prepare(track.url, headers: track.headers ?? [:]), let file = select(files, item: item, offsets: []) { return (file, "reanime") }
         }
         if let korean = saved.first(where: DesktopSubtitlePolicy.downloadKorean), let file = korean.file { return (file, korean.provider) }
         if let found = try await otherKorean(item, tracks: tracks, otherTracks: otherTracks, preferences: preferences) { return found }

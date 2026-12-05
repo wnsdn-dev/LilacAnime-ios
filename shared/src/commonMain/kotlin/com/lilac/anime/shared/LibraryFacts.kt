@@ -13,7 +13,7 @@ data class LibraryFact(val availableEpisodes: Int, val totalEpisodes: Int, val e
  * and the list is ordered by the day of each work's latest episode, whatever the source.
  */
 object LibraryFacts {
-    /** The sources whose works' pages are read for it (Linkkf has no update order). */
+    /** The sources whose works' pages are read for it (a page per source). */
     val sources = listOf("reanime", "miruro", "animenosub", "ohli24", "linkani")
     /** The sources whose episode lists carry air dates (링크애니 dates none). */
     val dated = listOf("reanime", "miruro", "animenosub", "ohli24")

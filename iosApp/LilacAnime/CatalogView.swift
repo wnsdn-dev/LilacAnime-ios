@@ -239,7 +239,6 @@ struct CatalogView: View {
             model.year = String(Calendar.current.component(.year, from: Date()))
             model.season = ["WINTER", "SPRING", "SUMMER", "FALL"][(Calendar.current.component(.month, from: Date()) - 1) / 3]
         }
-        if model.source == "linkkf" { model.format = ["pv": "5086", "movie": "5061", "adult": "5085"][model.mode] ?? "" }
         if UIShowcase.enabled { model.items = UIShowcase.items; model.canLoadMore = false } else { model.load() }
     }
 }
@@ -247,7 +246,6 @@ struct CatalogView: View {
 final class DetailModel: ObservableObject {
     @Published var anime: Anime?
     @Published var servers: [EpisodeServer] = []
-    @Published var extras: SourceExtras?
     /// 작품 정보 더 보기 (desktop 19110b2): AniList's and MAL's extras, filled in when they come (nil without an entry).
     @Published var anilist: AnimeExtras?
     @Published var error: String?
@@ -263,7 +261,6 @@ final class DetailModel: ObservableObject {
                 guard let self, token == self.generation else { return }
                 if let anime = detail?.anime {
                     Task { await DesktopCatalog.shared.enrich(anime, source: source, cast: true) }
-                    if source == "linkkf" { self.service.sourceExtras(anime: anime) { [weak self] value, _ in self?.extras = value } }
                     self.service.animeExtras(anime: anime, sourceKey: source) { [weak self] value, _ in
                         Task { @MainActor in guard let self, token == self.generation else { return }; self.anilist = value }
                     }
@@ -272,11 +269,6 @@ final class DetailModel: ObservableObject {
             }
         }
         service.detail(summary: summary, sourceKey: source, completion: done)
-    }
-    func recordView() async {
-        guard let anime, anime.source == "linkkf" else { return }
-        do { try await Task.sleep(nanoseconds: 9_000_000_000); try Task.checkCancellation() } catch { return }
-        service.recordView(anime: anime) { [weak self] value, _ in Task { @MainActor in self?.extras = value } }
     }
     deinit { service.close() }
 }
@@ -369,7 +361,6 @@ struct DetailView: View {
         }.background(LilacStyle.background)
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .task(id: model.anime?.id) { if !UIShowcase.enabled { await model.recordView() } }
             .task(id: model.anime == nil ? "summary" : "detail") { await loadArtwork() }
             .task {
                 if UIShowcase.enabled {
@@ -563,7 +554,6 @@ struct DetailView: View {
             Text(overview.isEmpty ? "등록된 소개가 없습니다." : overview)
                 .font(.subheadline).lineSpacing(6).foregroundStyle(.secondary)
             Divider()
-            if let views = model.extras?.views, !views.isEmpty { Text("조회 " + views).font(.caption).foregroundStyle(.secondary) }
             // app.js openDetail: the source's own page for the work (작품 정보).
             if let page = URL(string: SiteHost.shared.live(url: anime.detailUrl)), ["http", "https"].contains(page.scheme ?? "") {
                 Link(destination: page) { Label("사이트에서 작품 정보 보기", systemImage: "arrow.up.right.square") }.font(.subheadline)
@@ -647,7 +637,7 @@ struct DetailView: View {
     private var anilistGroups: [(String, [ExtraWork])] {
         guard let extras = model.anilist else { return [] }
         var groups: [(String, [ExtraWork])] = []
-        if !["reanime", "miruro", "linkkf"].contains(source) {
+        if !["reanime", "miruro"].contains(source) {
             for work in extras.relations {
                 let name = extras.relationName(type: work.relationType)
                 if let index = groups.firstIndex(where: { $0.0 == name }) { groups[index].1.append(work) } else { groups.append((name, [work])) }
@@ -690,13 +680,7 @@ struct DetailView: View {
     private var related: some View {
         VStack(alignment: .leading, spacing: 16) {
             let groups = anilistGroups
-            if let extras = model.extras, !extras.related.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 26) {
-                    ForEach(extras.related, id: \.id) { related in
-                        NavigationLink { DetailView(summary: related, source: source) } label: { AnimePosterCard(anime: related) }.buttonStyle(.plain)
-                    }
-                }
-            } else if anime.reAnimeRelated.isEmpty {
+            if anime.reAnimeRelated.isEmpty {
                 if groups.isEmpty { LilacEmptyState(icon: "square.stack", title: "관련 작품이 없습니다", message: "관련 작품 정보가 제공되면 여기에 표시됩니다.") }
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 26) {

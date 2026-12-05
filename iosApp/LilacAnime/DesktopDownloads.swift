@@ -68,7 +68,7 @@ enum DesktopDownloads {
                     return DownloadSubtitleTrack(file: file, label: track["label"] as? String ?? "자막", language: track["language"] as? String ?? "", provider: "reanime", translatedFile: (track["translatedPath"] as? String).flatMap { names[$0] },
                                                  origin: track["crossSite"] as? Bool == true ? (track["origin"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "reanime" : nil)
                 }
-                entry.siteKorean = job["siteKorean"] as? Bool ?? ["ohli24", "linkani", "linkkf"].contains(source)
+                entry.siteKorean = job["siteKorean"] as? Bool ?? ["ohli24", "linkani"].contains(source)
                 entry.subtitlesPrepared = true
                 try JSONEncoder().encode(entry).write(to: staging.appendingPathComponent("download-entry.json"))
                 if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: staging) }

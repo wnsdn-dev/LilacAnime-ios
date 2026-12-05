@@ -79,15 +79,13 @@ class IosServices internal constructor(private val worker: CoroutineDispatcher) 
     fun crossSiteTracks(anime: Anime, provider: String, number: Int, special: Boolean, dub: Boolean, completion: (List<CrossSiteTrack>?, String?) -> Unit) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.crossSiteTracks(anime, provider, number, special, dub) } }
     }
-    /** 애니24's, 링크애니's and Linkkf's Korean subtitle files of the episode (desktop d8f7978), by the work's Korean titles. */
+    /** 애니24's and 링크애니's Korean subtitle files of the episode (desktop d8f7978), by the work's Korean titles. */
     fun koreanSiteTracks(anime: Anime, provider: String, number: Int, special: Boolean, dub: Boolean, koreanTitles: List<String>, completion: (List<CrossSiteTrack>?, String?) -> Unit) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.koreanSiteTracks(anime, provider, number, special, dub, koreanTitles) } }
     }
     fun sourceSections(sourceKey: String, completion: (List<SourceSection>?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.sourceSections(sourceKey) } } }
     fun weeklySchedule(sourceKey: String, day: Int, date: String, monday: String, completion: (WeeklyScheduleResult?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.weeklySchedule(sourceKey, day, date, monday) } } }
     fun sourceSchedule(sourceKey: String, day: Int, completion: (List<Anime>?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.sourceSchedule(sourceKey, day) } } }
-    fun recordView(anime: Anime, completion: (SourceExtras?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.recordView(anime) } } }
-    fun sourceExtras(anime: Anime, completion: (SourceExtras?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.extras(anime) } } }
     fun top(period: String, completion: (List<Anime>?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.top(period) } } }
     fun sourceUpdates(sourceKey: String, page: Int, completion: (List<Anime>?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.updates(sourceKey, page) } } }
     fun schedule(week: Int, completion: (List<Anime>?, String?) -> Unit) { scope.launch(start = CoroutineStart.UNDISPATCHED) { call(completion) { source.schedule(week) } } }

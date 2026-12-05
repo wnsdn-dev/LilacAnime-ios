@@ -23,24 +23,24 @@ final class CrossSiteTracksTests: XCTestCase {
 
     func testAKoreanSitesOwnSubtitleIsNoTrackSoTheOtherSitesTracksAreAllListed() {
         let other = [track("Japanese", "ja", origin: "reanime"), track("Korean", "ko", origin: "miruro")]
-        let linkkf = [track("Linkkf 한국어", "ko")]
-        for source in ["linkkf", "ohli24", "linkani", "animenosub"] {
-            let listed = CrossSiteTrackPolicy.listed(own: linkkf, source: source)
+        let koreanOwn = [track("링크애니 한국어", "ko")]
+        for source in ["ohli24", "linkani", "animenosub"] {
+            let listed = CrossSiteTrackPolicy.listed(own: koreanOwn, source: source)
             XCTAssertEqual(CrossSiteTrackPolicy.merged(own: listed, other: other).map(\.label), ["Japanese", "Korean"], source)
         }
         // RE:Anime / Miruro tracks are a track list: their own Korean track keeps the others out.
         XCTAssertEqual(CrossSiteTrackPolicy.merged(own: CrossSiteTrackPolicy.listed(own: [track("Korean", "ko")], source: "miruro"), other: other).count, 1)
         // A download keeps the other sites' tracks in its list on any site.
-        XCTAssertEqual(CrossSiteTrackPolicy.listed(own: linkkf + [track("Japanese", "ja", origin: "reanime")], source: "linkkf").map(\.origin), ["reanime"])
+        XCTAssertEqual(CrossSiteTrackPolicy.listed(own: koreanOwn + [track("Japanese", "ja", origin: "reanime")], source: "ohli24").map(\.origin), ["reanime"])
     }
 
     func testTheKoreanSitesFilesJoinEveryListBesideASitesOwnKoreanTrackToo() {
-        let korean = [track("한국어", "ko", origin: "ohli24"), track("한국어", "ko", origin: "linkkf")]
+        let korean = [track("한국어", "ko", origin: "ohli24"), track("한국어", "ko", origin: "linkani")]
         let fast = [track("Korean", "ko", origin: "miruro"), track("Japanese", "ja", origin: "miruro")]
-        // RE:Anime's own Korean track keeps Miruro's out, never 애니24's or Linkkf's file.
-        XCTAssertEqual(CrossSiteTrackPolicy.merged(own: [track("Korean", "ko")], other: fast + korean).map(\.origin), [nil, "ohli24", "linkkf"])
+        // RE:Anime's own Korean track keeps Miruro's out, never 애니24's or 링크애니's file.
+        XCTAssertEqual(CrossSiteTrackPolicy.merged(own: [track("Korean", "ko")], other: fast + korean).map(\.origin), [nil, "ohli24", "linkani"])
         XCTAssertEqual(CrossSiteTrackPolicy.merged(own: [], other: fast + korean).count, 4)
-        XCTAssertEqual(CrossSiteTrackPolicy.sourceLabel(playing: "animenosub", tracks: korean), "애니24·Linkkf")
+        XCTAssertEqual(CrossSiteTrackPolicy.sourceLabel(playing: "animenosub", tracks: korean), "애니24·링크애니")
         XCTAssertEqual(CrossSiteTrackPolicy.label(korean[0], playing: "reanime"), "애니24")
     }
 
