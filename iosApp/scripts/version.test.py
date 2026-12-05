@@ -19,8 +19,8 @@ class ReleaseVersionTests(unittest.TestCase):
         (self.root / "iosApp/version.txt").write_text("0.4.0\n")
         self.project = self.root / "iosApp/project.yml"
         self.project.write_text('    MARKETING_VERSION: "0.4.0"\n    CURRENT_PROJECT_VERSION: "39"\n')
-        self.script = scripts / "android-version.py"
-        shutil.copyfile(Path(__file__).with_name("android-version.py"), self.script)
+        self.script = scripts / "version.py"
+        shutil.copyfile(Path(__file__).with_name("version.py"), self.script)
 
     def run_check(self, *arguments):
         return subprocess.run([sys.executable, str(self.script), "--check", *arguments],

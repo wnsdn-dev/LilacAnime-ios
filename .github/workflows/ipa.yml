@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p build/device
           ditto -x -k build/source/LilacAnime-device-unsigned.zip build/device
-          python3 iosApp/scripts/android-version.py --app build/device/LilacAnime.app
+          python3 iosApp/scripts/version.py --app build/device/LilacAnime.app
           sh iosApp/scripts/package-ipa.sh build/device/LilacAnime.app build/LilacAnime-SideStore.ipa
       - uses: actions/upload-artifact@v4
         with:
@@ -41,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPO: ${{ github.repository }}
         run: |
-          TAG="$(python3 iosApp/scripts/android-version.py --tag)"
+          TAG="$(python3 iosApp/scripts/version.py --tag)"
           python3 iosApp/scripts/release-notes.py --tag "$TAG" --output build/notes.md
           previous_args=()
           if gh release view --repo "$RELEASE_REPO" --json tagName >/dev/null 2>&1; then

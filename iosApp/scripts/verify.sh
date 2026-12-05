@@ -8,14 +8,14 @@ if [ "$(uname -m)" != arm64 ]; then
 fi
 command -v xcodegen >/dev/null
 if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
-  python3 iosApp/scripts/android-version.py --check --release-tag "$GITHUB_REF_NAME"
+  python3 iosApp/scripts/version.py --check --release-tag "$GITHUB_REF_NAME"
 else
-  python3 iosApp/scripts/android-version.py --check
+  python3 iosApp/scripts/version.py --check
 fi
 sh ./gradlew :shared:iosSimulatorArm64Test :shared:iosSimulatorArm64ReleaseTest
 cd iosApp
-APP_VERSION="$(python3 scripts/android-version.py --version)"
-APP_BUILD="$(python3 scripts/android-version.py --build)"
+APP_VERSION="$(python3 scripts/version.py --version)"
+APP_BUILD="$(python3 scripts/version.py --build)"
 sh scripts/build-native.sh
 swift scripts/build-icons.swift
 python3 scripts/prepare-test-model.py

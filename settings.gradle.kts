@@ -5,5 +5,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "LilacAnime"
 include(":shared")
-// The Android port of the iOS app (docs/android-port.md).
-if (providers.gradleProperty("includeAndroid").orNull == "true") include(":androidApp", ":androidWhisper")

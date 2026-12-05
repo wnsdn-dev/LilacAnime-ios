@@ -5,8 +5,8 @@ cd "$ROOT/iosApp"
 sh scripts/build-native.sh
 swift scripts/build-icons.swift
 xcodegen generate
-APP_VERSION="$(python3 scripts/android-version.py --version)"
-APP_BUILD="$(python3 scripts/android-version.py --build)"
+APP_VERSION="$(python3 scripts/version.py --version)"
+APP_BUILD="$(python3 scripts/version.py --build)"
 xcodebuild -project LilacAnime.xcodeproj -scheme LilacAnime -configuration Debug \
   -derivedDataPath build/DerivedData-Intel -destination 'generic/platform=iOS Simulator' \
   ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \

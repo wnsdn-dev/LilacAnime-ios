@@ -1,10 +1,6 @@
-import com.android.build.gradle.LibraryExtension
 plugins { kotlin("multiplatform"); kotlin("plugin.serialization") }
-val includeAndroid = providers.gradleProperty("includeAndroid").orNull == "true"
-if (includeAndroid) apply(plugin = "com.android.library")
 kotlin {
     jvm()
-    if (includeAndroid) androidTarget()
     iosArm64()
     iosSimulatorArm64 {
         // The app ships release-optimized Kotlin, whose devirtualization alone threw in assSpeech on a device (0.4.20):
@@ -32,17 +28,5 @@ kotlin {
         }
         jvmMain.dependencies { implementation("io.ktor:ktor-client-okhttp:3.1.3") }
         iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.1.3") }
-        if (includeAndroid) getByName("androidMain").dependencies {
-            implementation("io.ktor:ktor-client-okhttp:3.1.3")
-        }
-    }
-}
-if (includeAndroid) extensions.configure<LibraryExtension> {
-    namespace = "com.lilac.anime.shared"
-    compileSdk = 36
-    defaultConfig { minSdk = 26 }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }
