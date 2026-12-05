@@ -220,7 +220,7 @@ struct CatalogView: View {
                             ForEach(hits) { hit in
                                 NavigationLink { DetailView(summary: hit.anime, source: hit.source, alternatives: hit.others) } label: {
                                     VStack(alignment: .leading, spacing: 3) {
-                                        AnimePosterCard(anime: hit.anime)
+                                        AnimePosterCard(anime: hit.anime, source: hit.source, otherScore: hit.others.map(\.anime.score).first { $0 > 0 })
                                         Text(hit.sources.map(ContentSources.name).joined(separator: " · ")).font(.system(size: 10, weight: .semibold))
                                             .foregroundStyle(LilacStyle.muted).lineLimit(1)
                                     }
@@ -358,6 +358,10 @@ struct DetailView: View {
     @State private var selectedTab = 0
     @State private var serverID: Int32 = 0
     @ObservedObject private var artworks = TitleArtworkStore.shared
+    @ObservedObject private var scores = ScoreStore.shared
+    @ObservedObject private var episodeRatings = EpisodeRatingStore.shared
+    /// The work's MyAnimeList id (the source's, else AniList's extras'), for the episodes' scores.
+    private var malID: Int { anime.malId?.intValue ?? (model.anilist.map { Int($0.malId) } ?? 0) }
     @State private var art: LoadedArtwork?
     @State private var artReady = false
     @Environment(\.colorScheme) private var scheme
@@ -448,6 +452,7 @@ struct DetailView: View {
                 newestFirst = UserDefaults.standard.bool(forKey: sortKey)
             }
             .task { refreshSameWork(); await findSources(); refreshSameWork() }
+            .task(id: malID) { episodeRatings.load(mal: malID); scores.want(anime, source: source) }
             .onChange(of: library.history.count) { _ in refreshSameWork() }
             .onChange(of: model.loading) { loading in if !loading { fallBackIfEmpty() } }
     }
@@ -508,7 +513,7 @@ struct DetailView: View {
                 }
                 if !anime.native.isEmpty { Text(anime.native).font(.system(size: 14)).foregroundStyle(LilacStyle.muted).lineLimit(1) }
                 HStack(spacing: 8) {
-                    if anime.score > 0 { Text("★ " + String(format: "%g", (anime.score * 100).rounded() / 100)).foregroundStyle(LilacStyle.score) }
+                    if let score = scores.score(anime, source: source) { Text(ScoreText.format(score)).foregroundStyle(LilacStyle.score) }
                     Text([anime.format, anime.year, anime.status, anime.studios.first ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(LilacStyle.muted)
                 }.font(.system(size: 13, weight: .medium)).lineLimit(2)
                 if let airing = airingLine { Text(airing).font(.system(size: 12, weight: .semibold)).foregroundStyle(LilacStyle.accent).lineLimit(2) }
@@ -624,7 +629,14 @@ struct DetailView: View {
                                         if !episode.nativeTitle.isEmpty { Text(episode.nativeTitle).font(.system(size: 11)).foregroundStyle(LilacStyle.muted).lineLimit(1) }
                                         let badges = [episode.dubbed ? "더빙" : "", episode.isFiller ? "FILLER" : "", episode.isRecap ? "RECAP" : "",
                                             String(episode.airedDate.split(separator: "T").first ?? ""), episode.playable ? "" : "재생 불가"].filter { !$0.isEmpty }
-                                        if !badges.isEmpty { Text(badges.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(LilacStyle.muted) }
+                                        let rating = episodeRatings.ratings(mal: malID)[Int(episode.number)]
+                                        if !badges.isEmpty || rating != nil {
+                                            HStack(spacing: 6) {
+                                                // 화별 평점: MyAnimeList's episode votes, out of 10.
+                                                if let rating { Text(ScoreText.format(rating)).font(.system(size: 11, weight: .bold)).foregroundStyle(LilacStyle.score).accessibilityLabel("MyAnimeList 회차 평점 \(String(format: "%.1f", rating))점") }
+                                                if !badges.isEmpty { Text(badges.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(LilacStyle.muted) }
+                                            }
+                                        }
                                         // 본 회차 (desktop 8065f4a): checked from 90%, how far a started one got.
                                         if let percent = watched[episode.id], percent > 0 {
                                             Text(percent >= 90 ? "✓ 시청함" : "\(Int(percent))% 시청").font(.system(size: 11, weight: .semibold))

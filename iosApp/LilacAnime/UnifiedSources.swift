@@ -67,7 +67,9 @@ final class UnifiedSources {
         }
     }
     static func key(_ title: String) -> String {
-        DesktopTitleRules.shared.compareKey(title: title).filter { !$0.isWhitespace }
+        // "시즌3", "시즌 3" and "3기" are one season in Korean titles.
+        let korean = title.replacingOccurrences(of: "시즌\\s*(\\d+)", with: "$1기", options: .regularExpression)
+        return DesktopTitleRules.shared.compareKey(title: korean).filter { !$0.isWhitespace }
     }
     static func identity(_ anime: Anime, source: String) -> Identity {
         let name = DesktopCatalog.shared.record(anime, source: source)

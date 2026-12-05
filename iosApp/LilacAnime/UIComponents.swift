@@ -188,6 +188,11 @@ struct AnimeArtwork: View {
 /// A poster as the desktop's card: the picture with its score, the title and a line of facts under it.
 struct AnimePosterCard: View {
     let anime: Anime
+    /// The source the card is from, for a score it does not carry (AniList's); the work's own source when nil.
+    var source: String? = nil
+    /// A score known for the work elsewhere (another source's listing of it), used when the card's has none.
+    var otherScore: Double? = nil
+    @ObservedObject private var scores = ScoreStore.shared
     var width: CGFloat? = nil
     var height: CGFloat = 205
     /// 내 목록's watch line ("8/12화" under a thin bar): how far the series is watched, when there is a record.
@@ -198,13 +203,14 @@ struct AnimePosterCard: View {
                 .lilacHeroSource("poster|\(anime.id)")
                 .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster))
                 .overlay(alignment: .topTrailing) {
-                    // The source's score on the poster (app.js card: ★ 8.5).
-                    if anime.score > 0 {
-                        Text("★ " + String(format: "%g", (anime.score * 100).rounded() / 100)).font(.system(size: 11, weight: .bold)).foregroundStyle(LilacStyle.score)
+                    // The source's score on the poster (app.js card: ★ 8.5), else AniList's.
+                    if let score = scores.score(anime, source: source ?? anime.source) ?? otherScore {
+                        Text(ScoreText.format(score)).font(.system(size: 11, weight: .bold)).foregroundStyle(LilacStyle.score)
                             .padding(.horizontal, 8).padding(.vertical, 4).background(.black.opacity(0.55), in: Capsule()).padding(8)
                     }
                 }
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                .task(id: anime.id) { scores.want(anime, source: source ?? anime.source) }
             AnimeDisplayTitle(anime: anime).font(.system(size: 14, weight: .semibold)).foregroundStyle(LilacStyle.text).lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .topLeading).padding(.top, 9)
             Text([anime.year, anime.format, anime.genres.first ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -238,6 +244,7 @@ struct HomeHero: View {
     @EnvironmentObject private var library: LibraryStore
     @ObservedObject private var names = DesktopCatalog.shared
     @ObservedObject private var artworks = TitleArtworkStore.shared
+    @ObservedObject private var scores = ScoreStore.shared
     /// Picks whose logo is loaded this session (one kept on disk shows once its picture is loaded again).
     @State private var artReady: Set<String> = []
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -330,7 +337,7 @@ struct HomeHero: View {
     }
     private var meta: some View {
         HStack(spacing: 12) {
-            if anime.score > 0 { Text("★ " + String(format: "%g", (anime.score * 100).rounded() / 100)).foregroundStyle(LilacStyle.score) }
+            if let score = scores.score(anime, source: saved.source) { Text(ScoreText.format(score)).foregroundStyle(LilacStyle.score) }
             if !anime.year.isEmpty { Text(anime.year) }
             if !anime.format.isEmpty {
                 Text(anime.format).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 7).padding(.vertical, 1)
@@ -339,6 +346,7 @@ struct HomeHero: View {
             let episodes = DesktopAnimeMetadata.shared.episodeLabel(anime: anime)
             if !episodes.isEmpty { Text(episodes) }
         }.font(.system(size: 14, weight: .semibold)).foregroundStyle(ink.opacity(0.85)).lineLimit(1)
+            .task(id: anime.id) { scores.want(anime, source: saved.source) }
     }
     private var picksRow: some View {
         HStack(alignment: .bottom, spacing: 12) {
@@ -368,7 +376,7 @@ struct AnimeRail: View {
                 LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(items, id: \.id) { anime in
                         NavigationLink { DetailView(summary: anime, source: anime.source == "jikan" ? "jikan" : source) } label: {
-                            AnimePosterCard(anime: anime, width: sizeClass == .regular ? 170 : 130, height: sizeClass == .regular ? 255 : 195)
+                            AnimePosterCard(anime: anime, source: anime.source == "jikan" ? "jikan" : source, width: sizeClass == .regular ? 170 : 130, height: sizeClass == .regular ? 255 : 195)
                         }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal, LilacStyle.gutter(sizeClass))
