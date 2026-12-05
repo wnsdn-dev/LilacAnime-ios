@@ -1,6 +1,43 @@
 import Foundation
 import LilacShared
 
+import UserNotifications
+
+/// 새 회차 알림: a saved work's page or list shows more episodes than the last check knew. The alert is the
+/// notification center's record of it (the checks run while the app is open; there is no server to push them).
+@MainActor
+final class EpisodeAlertCenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = EpisodeAlertCenter()
+    private var asked = false
+    /// The bell is on unless switched off in settings; the system permission is only asked when it first fires.
+    var enabled: Bool { UserDefaults.standard.object(forKey: "episodeAlerts") as? Bool ?? true }
+    private override init() {
+        super.init()
+        UNUserNotificationCenter.current().delegate = self
+    }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
+    /// One alert per work and episode count: re-checking the same upload never repeats it.
+    func post(work: SavedAnime, episodes: Int) {
+        guard enabled else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { [weak self] settings in
+            guard let self else { return }
+            if settings.authorizationStatus == .notDetermined, !self.asked {
+                self.asked = true
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in if granted { self.post(work: work, episodes: episodes) } }
+                return
+            }
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            let content = UNMutableNotificationContent()
+            content.title = work.title
+            content.body = "\(episodes)화까지 업로드됐어요"
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: "ep-alert-\(work.id)-\(episodes)", content: content, trigger: nil)
+            center.add(request)
+        }
+    }
+}
+
 @MainActor
 final class DesktopRecentUpdates: ObservableObject {
     static let shared = DesktopRecentUpdates()
@@ -70,7 +107,10 @@ final class DesktopRecentUpdates: ObservableObject {
         if !status.isEmpty { fact.status = status }
         let day = LibraryFacts.shared.day(value: updatedAt)
         if !day.isEmpty && day > fact.updatedAt { fact.updatedAt = day }
-        if fact.checkedAt != nil && fact.available > before { fact.seenAt = Date() }
+        if fact.checkedAt != nil && fact.available > before {
+            fact.seenAt = Date()
+            EpisodeAlertCenter.shared.post(work: saved, episodes: fact.available)
+        }
         if checked { fact.checkedAt = Date() }
         facts[saved.id] = fact
     }

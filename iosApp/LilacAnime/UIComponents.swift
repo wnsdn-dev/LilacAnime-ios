@@ -190,6 +190,8 @@ struct AnimePosterCard: View {
     let anime: Anime
     var width: CGFloat? = nil
     var height: CGFloat = 205
+    /// 내 목록's watch line ("8/12화" under a thin bar): how far the series is watched, when there is a record.
+    var watched: Int = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             AnimeArtwork(url: anime.poster, width: width, height: height)
@@ -209,6 +211,17 @@ struct AnimePosterCard: View {
                 .font(.system(size: 12)).foregroundStyle(LilacStyle.muted).lineLimit(1).padding(.top, 2)
             if !DesktopAnimeMetadata.shared.episodeLabel(anime: anime).isEmpty {
                 Text(DesktopAnimeMetadata.shared.episodeLabel(anime: anime)).font(.system(size: 11, weight: .semibold)).foregroundStyle(LilacStyle.accent).padding(.top, 2)
+            }
+            if watched > 0, anime.episodes.count > 0 {
+                HStack(spacing: 6) {
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(LilacStyle.card2)
+                            Capsule().fill(LilacStyle.accent).frame(width: geometry.size.width * min(CGFloat(watched) / CGFloat(anime.episodes.count), 1))
+                        }
+                    }.frame(height: 3)
+                    Text("\(watched)/\(anime.episodes.count)화").font(.system(size: 10, weight: .medium)).foregroundStyle(LilacStyle.muted).fixedSize()
+                }.padding(.top, 4)
             }
         }.frame(width: width).modifier(LilacAppearMotion())
     }

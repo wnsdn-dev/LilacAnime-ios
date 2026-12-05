@@ -156,7 +156,7 @@ struct DesktopSavedView: View {
                             } else {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 26) {
                                     ForEach(order == "updated" ? recent.ordered(library.favorites) : library.favorites) { saved in
-                                        NavigationLink { DetailView(summary: recent.shown(saved), source: saved.source) } label: { AnimePosterCard(anime: recent.shown(saved)) }
+                                        NavigationLink { DetailView(summary: recent.shown(saved), source: saved.source) } label: { AnimePosterCard(anime: recent.shown(saved), watched: watchedCount(saved)) }
                                             .buttonStyle(.plain).contextMenu { Button("내 목록에서 삭제", role: .destructive) { library.toggle(saved.anime, source: saved.source) } }
                                     }
                                 }
@@ -176,12 +176,103 @@ struct DesktopSavedView: View {
 
 /// 시청기록 (desktop historyView, mobile-parity .history-list): wide stills in a grid, the progress inside them, the
 /// title and episode under them; 선택 picks several to remove.
+extension DesktopSavedView {
+    /// An episode counts as watched at 90% (the episode list's ✓ 시청함 bar).
+    func watchedCount(_ saved: SavedAnime) -> Int {
+        library.history.filter { $0.anime.id == saved.id && ($0.duration > 0 ? $0.position / $0.duration : ($0.progressPercent ?? 0) / 100) >= 0.9 }.count
+    }
+}
+
+
+/// 시청 통계: what the history itself says — nothing tracked beyond it. Reached by the chart button in the history header.
+struct WatchStatsView: View {
+    @EnvironmentObject private var library: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+    private var watched: [WatchEntry] {
+        library.history.filter { ($0.duration > 0 ? $0.position / $0.duration : ($0.progressPercent ?? 0) / 100) >= 0.9 }
+    }
+    private var monthCount: Int {
+        let month = Calendar.current.dateInterval(of: .month, for: Date())
+        return watched.filter { month?.contains($0.updatedAt) == true }.count
+    }
+    private var week: [(String, Int)] {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        return (0..<7).reversed().map { back -> (String, Int) in
+            let day = calendar.date(byAdding: .day, value: -back, to: today) ?? today
+            let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day
+            let count = watched.filter { $0.updatedAt >= day && $0.updatedAt < next }.count
+            let formatter = DateFormatter(); formatter.dateFormat = "E"
+            return (formatter.string(from: day), count)
+        }
+    }
+    private var genres: [(String, Int)] {
+        var counts: [String: Int] = [:]
+        for entry in watched { for genre in entry.anime.anime.genres.prefix(2) { counts[genre, default: 0] += 1 } }
+        return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(5).map { ($0.key, $0.value) }
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 10) {
+                        statCard("이번 달", "\(monthCount)화")
+                        statCard("총 시청", "\(watched.count)화")
+                        statCard("본 작품", "\(Set(watched.map(\.anime.id)).count)개")
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("최근 7일").font(.system(size: 15, weight: .bold)).foregroundStyle(LilacStyle.text)
+                        HStack(alignment: .bottom, spacing: 8) {
+                            ForEach(week, id: \.0) { day, count in
+                                VStack(spacing: 5) {
+                                    Text(count > 0 ? "\(count)" : "").font(.system(size: 10, weight: .semibold)).foregroundStyle(LilacStyle.accent)
+                                    RoundedRectangle(cornerRadius: 3).fill(count > 0 ? LilacStyle.accent : LilacStyle.card2)
+                                        .frame(height: max(4, CGFloat(count) * 14))
+                                    Text(day).font(.system(size: 10)).foregroundStyle(LilacStyle.muted)
+                                }.frame(maxWidth: .infinity)
+                            }
+                        }.frame(height: 120, alignment: .bottom)
+                    }.padding(14).background(LilacStyle.card, in: RoundedRectangle(cornerRadius: LilacStyle.radius))
+                    if !genres.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("많이 본 장르").font(.system(size: 15, weight: .bold)).foregroundStyle(LilacStyle.text)
+                            ForEach(genres, id: \.0) { genre, count in
+                                HStack {
+                                    Text(genre).font(.system(size: 13)).foregroundStyle(LilacStyle.text)
+                                    Spacer()
+                                    GeometryReader { geometry in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(LilacStyle.card2)
+                                            Capsule().fill(LilacStyle.accent.opacity(0.8)).frame(width: geometry.size.width * CGFloat(count) / CGFloat(genres[0].1))
+                                        }
+                                    }.frame(width: 120, height: 6)
+                                    Text("\(count)화").font(.system(size: 11, weight: .medium)).foregroundStyle(LilacStyle.muted).frame(width: 36, alignment: .trailing)
+                                }
+                            }
+                        }.padding(14).background(LilacStyle.card, in: RoundedRectangle(cornerRadius: LilacStyle.radius))
+                    }
+                    Text("90% 넘게 본 회차를 시청한 것으로 셉니다.").font(.system(size: 11)).foregroundStyle(LilacStyle.muted)
+                }.padding(18)
+            }.background(LilacStyle.background)
+            .navigationTitle("시청 통계").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } } }
+        }
+    }
+    private func statCard(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 5) {
+            Text(value).font(.system(size: 22, weight: .heavy)).foregroundStyle(LilacStyle.accent)
+            Text(label).font(.system(size: 11)).foregroundStyle(LilacStyle.muted)
+        }.frame(maxWidth: .infinity).padding(.vertical, 14).background(LilacStyle.card, in: RoundedRectangle(cornerRadius: LilacStyle.radius))
+    }
+}
+
 struct DesktopHistoryView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selecting = false
     @State private var selected: Set<String> = []
     @State private var clear = false
+    @State private var query = ""
+    @State private var stats = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -194,13 +285,23 @@ struct DesktopHistoryView: View {
                             Button("삭제", role: .destructive) { library.deleteHistory(ids: Set(groups.filter { selected.contains($0.id) }.flatMap { $0.entries.map(\.id) })); selected = []; selecting = false }
                                 .buttonStyle(LilacOutlineButtonStyle()).disabled(selected.isEmpty)
                         }
+                        Button { stats = true } label: { Image(systemName: "chart.bar") .font(.system(size: 13, weight: .semibold)) }
+                            .buttonStyle(LilacOutlineButtonStyle()).disabled(library.history.isEmpty).accessibilityLabel("시청 통계")
                         Button(selecting ? "취소" : "선택") { selecting.toggle(); selected = [] }.buttonStyle(LilacOutlineButtonStyle()).disabled(library.history.isEmpty)
                         if !selecting {
                             Button("전체 삭제", role: .destructive) { clear = true }.buttonStyle(LilacOutlineButtonStyle()).disabled(library.history.isEmpty)
                         }
                     }
                     if selecting { Text("\(selected.count)개 선택").font(.caption).foregroundStyle(LilacStyle.muted) }
+                    if library.history.count > 4 {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(LilacStyle.muted).font(.system(size: 13))
+                            TextField("기록에서 찾기", text: $query).font(.system(size: 14)).foregroundStyle(LilacStyle.text)
+                            if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(LilacStyle.muted) }.buttonStyle(.plain) }
+                        }.padding(.horizontal, 12).padding(.vertical, 9).background(LilacStyle.card2, in: RoundedRectangle(cornerRadius: 8))
+                    }
                     if library.history.isEmpty { LilacEmptyState(icon: "clock", title: "시청 기록이 없습니다", message: "재생한 작품이 여기에 표시됩니다.") }
+                    else if groups.isEmpty { Text("‘\(query)’ 기록이 없습니다").font(.system(size: 13)).foregroundStyle(LilacStyle.muted).frame(maxWidth: .infinity).padding(.top, 30) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: sizeClass == .regular ? 220 : 150), spacing: 10)], spacing: 16) {
                         ForEach(groups) { group in
                             if selecting {
@@ -213,6 +314,7 @@ struct DesktopHistoryView: View {
                     }
                 }.padding(.horizontal, LilacStyle.gutter(sizeClass)).padding(.vertical, 20)
             }.background(LilacStyle.background).toolbar(.hidden, for: .navigationBar)
+                .sheet(isPresented: $stats) { WatchStatsView().environmentObject(library) }
                 .confirmationDialog("시청 기록을 모두 삭제할까요?", isPresented: $clear, titleVisibility: .visible) {
                     Button("전체 삭제", role: .destructive) { library.clearHistory(); selected = [] }
                 }
@@ -226,7 +328,10 @@ struct DesktopHistoryView: View {
         var latest: WatchEntry { entries.max(by: { $0.updatedAt < $1.updatedAt }) ?? entries[0] }
     }
     private var groups: [HistoryGroup] {
-        Dictionary(grouping: library.history, by: { $0.anime.id }).values
+        let entries = query.isEmpty ? library.history : library.history.filter {
+            $0.anime.title.localizedCaseInsensitiveContains(query) || $0.episodeTitle.localizedCaseInsensitiveContains(query)
+        }
+        return Dictionary(grouping: entries, by: { $0.anime.id }).values
             .map { HistoryGroup(id: $0[0].anime.id, entries: $0) }
             .sorted { ($0.latest.updatedAt) > ($1.latest.updatedAt) }
     }

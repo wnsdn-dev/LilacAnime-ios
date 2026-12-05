@@ -3,6 +3,7 @@ import com.lilac.anime.shared.compat.*
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.client.plugins.expectSuccess
 import io.ktor.http.*
 
 data class SkipSegment(val type: String, val start: Double, val end: Double)
@@ -16,10 +17,16 @@ class AniSkip(private val client: HttpClient = newSharedClient()) {
         } else 0
         if (resolved <= 0) return emptyList()
         suspend fun request(length: Int): List<SkipSegment> {
-            val root = JSONObject(client.get("https://api.aniskip.com/v2/skip-times/$resolved/$episode") {
+            // A length the crowd did not submit answers 404, not an empty list; without expectSuccess = false the throw
+            // killed the lengthless retry below and one unmatched encode length meant no OP/ED times at all.
+            val response = client.get("https://api.aniskip.com/v2/skip-times/$resolved/$episode") {
+                expectSuccess = false
                 listOf("op", "ed", "mixed-op", "mixed-ed", "recap").forEach { parameter("types[]", it) }
                 parameter("episodeLength", length)
-            }.bodyAsText())
+            }
+            if (response.status.value == 404) return emptyList()
+            check(response.status.isSuccess()) { "AniSkip HTTP " + response.status.value }
+            val root = JSONObject(response.bodyAsText())
             val values = root.optJSONArray("results") ?: return emptyList()
             return (0 until values.length()).mapNotNull {
                 val item = values.optJSONObject(it) ?: return@mapNotNull null

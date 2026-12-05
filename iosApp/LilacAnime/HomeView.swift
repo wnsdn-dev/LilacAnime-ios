@@ -1,6 +1,14 @@
 import SwiftUI
 import LilacShared
 
+/// Which home rails the user hid in settings (레일 커스터마이즈); the server sections are matched by their name.
+enum HomeRailVisibility {
+    static let fixed = ["계속 시청하기", "내 목록", "최근 업데이트", "방영 중"]
+    static let sections = ["이번 시즌", "인기 작품", "PV", "극장판"]
+    static var names: [String] { fixed + sections }
+    static func hidden(_ name: String) -> Bool { UserDefaults.standard.bool(forKey: "hideRail:" + name) }
+}
+
 /// The desktop home (ott.css #homeView): the spotlight across the top, then rows of posters that scroll sideways.
 struct HomeView: View {
     @EnvironmentObject private var library: LibraryStore
@@ -51,10 +59,10 @@ struct HomeView: View {
                     } else if model.loading {
                         Rectangle().fill(LilacStyle.card).frame(height: 420).overlay { ProgressView("작품을 불러오는 중…") }
                     }
-                    if !library.history.isEmpty { continueWatching }
+                    if !library.history.isEmpty && !HomeRailVisibility.hidden("계속 시청하기") { continueWatching }
                     if DesktopRecentUpdates.supported.contains(library.preferences.source) {
                         orderChips
-                        if homeOrder == "updated" {
+                        if homeOrder == "updated" && !HomeRailVisibility.hidden("최근 업데이트") {
                             Text(recent.homeNote).font(.caption).foregroundStyle(LilacStyle.muted).padding(.horizontal, gutter)
                             AnimeRail(title: "최근 업데이트", items: recent.home, source: model.source) {
                                 UserDefaults.standard.set("updated", forKey: "allSort:" + library.preferences.source); navigation.section = "catalog"
@@ -62,11 +70,11 @@ struct HomeView: View {
                         }
                     }
                     ForEach(Array(home.sections.enumerated()), id: \.offset) { _, section in
-                        if !section.items.isEmpty && !(homeOrder == "updated" && section.name == "이번 시즌") { AnimeRail(title: section.name, items: section.items, source: model.source) { navigation.browse(section.name == "인기 작품" ? "top" : section.name == "이번 시즌" ? "season" : section.name == "PV" ? "pv" : section.name == "극장판" ? "movie" : "adult") } }
+                        if !section.items.isEmpty && !(homeOrder == "updated" && section.name == "이번 시즌") && !HomeRailVisibility.hidden(section.name) { AnimeRail(title: section.name, items: section.items, source: model.source) { navigation.browse(section.name == "인기 작품" ? "top" : section.name == "이번 시즌" ? "season" : section.name == "PV" ? "pv" : section.name == "극장판" ? "movie" : "adult") } }
                     }
-                    if !home.airing.isEmpty { AnimeRail(title: "방영 중", items: home.airing, source: model.source) { navigation.browse("schedule") } }
+                    if !home.airing.isEmpty && !HomeRailVisibility.hidden("방영 중") { AnimeRail(title: "방영 중", items: home.airing, source: model.source) { navigation.browse("schedule") } }
                     if UIShowcase.enabled { AnimeRail(title: "이번 시즌 신작", items: items, source: model.source) { navigation.browse("season") }; AnimeRail(title: "인기 작품", items: Array(items.reversed()), source: model.source) { navigation.browse("top") } }
-                    if !library.favorites.isEmpty { favorites }
+                    if !library.favorites.isEmpty && !HomeRailVisibility.hidden("내 목록") { favorites }
                     if let error = model.error {
                         VStack(spacing: 12) {
                             LilacEmptyState(icon: "wifi.exclamationmark", title: "작품을 불러오지 못했어요", message: error)

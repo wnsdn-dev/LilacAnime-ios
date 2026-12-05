@@ -10,6 +10,7 @@ struct SettingsView: View {
     @ObservedObject private var updater = DesktopUpdater.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var apiKey = ""
+    @State private var settingsTick = 0
     @State private var apiModels: [String] = []
     @State private var apiStatus: String?
     @State private var testingAPI = false
@@ -119,6 +120,18 @@ struct SettingsView: View {
             }
             SettingBlock(title: "테마") {
                 SettingChoices(options: [("system", "시스템 설정"), ("light", "라이트 모드"), ("dark", "다크 모드")], selection: $store.preferences.theme)
+            }
+            SettingBlock(title: "홈 레일", note: "홈 화면에 보이는 목록을 고릅니다. 끈 목록은 홈에서 사라집니다.") {
+                ForEach(HomeRailVisibility.names, id: \.self) { name in
+                    SettingSwitch(title: name, isOn: Binding(
+                        get: { !HomeRailVisibility.hidden(name) },
+                        set: { UserDefaults.standard.set(!$0, forKey: "hideRail:" + name); settingsTick += 1 }))
+                }
+            }
+            SettingBlock(title: "새 회차 알림", note: "내 목록 작품의 새 회차가 확인되면 알림을 남깁니다. 확인은 앱을 열었을 때 이루어집니다.") {
+                SettingSwitch(title: "새 회차 알림", detail: "알림을 끄면 시스템 알림도 울리지 않습니다.", isOn: Binding(
+                    get: { UserDefaults.standard.object(forKey: "episodeAlerts") as? Bool ?? true },
+                    set: { UserDefaults.standard.set($0, forKey: "episodeAlerts"); settingsTick += 1 }))
             }
         }
     }

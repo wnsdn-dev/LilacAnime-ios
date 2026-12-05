@@ -55,6 +55,9 @@ final class EpisodePlayerModel: ObservableObject {
     private var refreshedSeries: Set<String> = []
     private var pendingFraction: Double?
     private let titleLookup = TitleLookup()
+    /// 다음 화 자동재생 카운트다운의 남은 초; nil이면 표시하지 않습니다.
+    @Published var autoPlayCountdown: Int? = nil
+    var autoPlayTimer: Timer?
     @Published var chapters: [OfflineChapter] = []
     @Published var systemPlayback = false
     @Published var systemStream: ResolvedStream?
@@ -212,9 +215,21 @@ final class EpisodePlayerModel: ObservableObject {
             // desktop video 'ended': said when nothing follows.
             guard !self.item.next.isEmpty else { self.notify("마지막 회차입니다."); return }
             guard library.preferences.autoPlay else { self.notify("재생이 끝났습니다."); return }
-            let remaining = self.item.next
-            var next = remaining[0]; next.next = Array(remaining.dropFirst())
-            self.change(next, library: library)
+            // 다음 화 카운트다운 (넷플릭스식): 5초 안에 취소할 수 있고, 누르면 바로 재생합니다.
+            self.autoPlayCountdown = 5
+            self.autoPlayTimer?.invalidate()
+            self.autoPlayTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self, weak library] timer in
+                Task { @MainActor in
+                    guard let self, let library, token == self.generation, let left = self.autoPlayCountdown else { timer.invalidate(); return }
+                    if left > 1 { self.autoPlayCountdown = left - 1; return }
+                    timer.invalidate()
+                    self.autoPlayCountdown = nil
+                    let remaining = self.item.next
+                    guard !remaining.isEmpty else { return }
+                    var next = remaining[0]; next.next = Array(remaining.dropFirst())
+                    self.change(next, library: library)
+                }
+            }
         }
         engine.onProgress = { [weak self, weak library] position, duration in
             guard let self, let library, token == self.generation, !self.holdProgress else { return }
@@ -457,6 +472,8 @@ final class EpisodePlayerModel: ObservableObject {
     }
     private func configure(_ library: LibraryStore) {
         var settings = library.preferences
+        // 작품별 배속 기억: 플레이어에서 바꾼 배속은 그 작품에만 저장되고, 없으면 설정의 기본 배속을 따릅니다.
+        if let saved = UserDefaults.standard.object(forKey: "speed:" + item.anime.id) as? Double { settings.speed = saved }
         settings.subtitleOffset = subtitleOffset
         engine.configure(settings)
     }
@@ -1347,6 +1364,11 @@ struct EpisodePlayerView: View {
                     subtitleOffset: model.subtitleOffset,
                     keyboardEnabled: !settings && !episodePanel && !importer, toast: model.toast,
                     episodes: model.seriesItems.count < 2 ? nil : { settings = false; episodePanel = true },
+                    animeID: model.item.anime.id,
+                    autoPlayCountdown: model.autoPlayCountdown,
+                    autoPlayNextTitle: model.item.next.first.map { $0.title.isEmpty ? $0.displayNumber + "화" : $0.title } ?? "",
+                    cancelAutoPlay: { model.autoPlayTimer?.invalidate(); model.autoPlayCountdown = nil },
+                    playAutoPlayNow: { model.autoPlayCountdown = 1 },
                     preview: model.seekPreview, previewVideo: { model.seekPreviewVideo })
             } else {
                 VStack { HStack { Button { dismiss() } label: { Image(systemName: "arrow.left") }; Spacer(); Button { settings = true } label: { Image(systemName: "gearshape") } }.font(.title3).padding(20).background(.black.opacity(0.65)); Spacer() }.foregroundStyle(.white)
@@ -1478,7 +1500,7 @@ struct EpisodePlayerView: View {
                 Text(String(format: "%.2fx", library.preferences.speed)).font(.system(size: 11)).foregroundStyle(PS.detail)
             }
             PlayerChoiceGrid(options: [0.75, 1, 1.25, 1.5, 2, 3, 4].map { ($0, String(format: "%.2fx", $0)) }, selection: Binding(get: { library.preferences.speed }, set: {
-                model.engine.finishSpaceHold(); library.preferences.speed = $0; model.engine.setSpeed($0)
+                model.engine.finishSpaceHold(); UserDefaults.standard.set($0, forKey: "speed:" + model.item.anime.id); model.engine.setSpeed($0)
             }), identifier: "player-speed")
         }.padding(.top, 14)
         // 뒤로/앞으로 이동 (desktop 0.5.32 #psSeekSteps): the same setting as 설정 > 재생 (1–120 seconds).
@@ -1770,6 +1792,11 @@ struct PlayerControls: View {
     var toast: EpisodePlayerModel.Toast? = nil
     /// Opens the 회차 panel; nil when the work has one episode.
     var episodes: (() -> Void)? = nil
+    var animeID = ""
+    var autoPlayCountdown: Int? = nil
+    var autoPlayNextTitle: String = ""
+    var cancelAutoPlay: () -> Void = {}
+    var playAutoPlayNow: () -> Void = {}
     var preview: SeekPreview? = nil
     var previewVideo: () -> SubtitleAutoSync.Video? = { nil }
     @GestureState private var holdingSpeed = false
@@ -1867,6 +1894,22 @@ struct PlayerControls: View {
                 }
                 if engine.buffering { ProgressView().tint(.white).allowsHitTesting(false) }
                 if engine.speedBoosted { VStack { Text("2배속").font(.headline).padding(.horizontal, 18).padding(.vertical, 8).background(.black.opacity(0.75), in: Capsule()).accessibilityIdentifier("speed-boost"); Spacer() }.padding(.top, 72).allowsHitTesting(false) }
+                if let left = autoPlayCountdown {
+                    VStack { Spacer(); HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(left)초 후 다음 화").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
+                            Text(autoPlayNextTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                        }
+                        Spacer()
+                        Button { cancelAutoPlay() } label: {
+                            Text("취소").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 14).padding(.vertical, 9)
+                        }.buttonStyle(.plain)
+                        Button { playAutoPlayNow() } label: {
+                            Text("지금 재생").font(.system(size: 13, weight: .semibold)).foregroundStyle(.black).padding(.horizontal, 14).padding(.vertical, 9).background(.white, in: Capsule())
+                        }.buttonStyle(.plain)
+                    }.padding(.horizontal, 18).padding(.vertical, 12).background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 24).padding(.bottom, 90) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity)).accessibilityIdentifier("autoplay-countdown")
+                }
                 if let chapter, !locked, library.preferences.showSkipButton ?? true {
                     VStack { Spacer(); HStack { Spacer(); Button(action: skipChapter) { Label(OfflineChapter.skipLabel(chapter.type), systemImage: "forward.fill").font(.caption.bold()).padding(12).background(.black.opacity(0.65), in: Capsule()) } }.padding(.bottom, visible ? 70 : 18).padding(.trailing, 18) }
                 }
@@ -1927,10 +1970,12 @@ struct PlayerControls: View {
     /// [ / ] step through the player's speeds (player.js SPEED_OPTIONS), not by a fixed amount.
     private func changeSpeed(_ delta: Double) {
         let speeds = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4]
-        let at = speeds.firstIndex { abs($0 - library.preferences.speed) < 0.001 } ?? speeds.firstIndex(of: 1)!
-        library.preferences.speed = speeds[max(0, min(speeds.count - 1, at + (delta > 0 ? 1 : -1)))]
-        engine.finishSpaceHold(); engine.setSpeed(library.preferences.speed)
-        flash("재생 속도 " + String(format: "%.2f", library.preferences.speed) + "x")
+        let base = UserDefaults.standard.object(forKey: "speed:" + animeID) as? Double ?? library.preferences.speed
+        let at = speeds.firstIndex { abs($0 - base) < 0.001 } ?? speeds.firstIndex(of: 1)!
+        let picked = speeds[max(0, min(speeds.count - 1, at + (delta > 0 ? 1 : -1)))]
+        UserDefaults.standard.set(picked, forKey: "speed:" + animeID)
+        engine.finishSpaceHold(); engine.setSpeed(picked)
+        flash("재생 속도 " + String(format: "%.2f", picked) + "x")
     }
     private func takeScreenshot() {
         guard !takingScreenshot else { return }
