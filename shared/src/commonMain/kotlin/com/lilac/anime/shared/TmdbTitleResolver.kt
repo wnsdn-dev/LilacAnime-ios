@@ -163,7 +163,7 @@ class TmdbTitleResolver(private val client: HttpClient = HttpClient {
             // An SVG logo is asked for as PNG, which TMDB renders from it.
             val logos = ranked("logos").filter { it.optString("iso_639_1") == "ko" }.take(3)
                 .map { DesktopArtwork.TMDB_IMAGE + "/w500" + it.optString("file_path").replace(Regex("\\.svg$", RegexOption.IGNORE_CASE), ".png") }
-            return TitleArtwork(backdrop?.let { DesktopArtwork.TMDB_IMAGE + "/w1280" + it.optString("file_path") }.orEmpty(), logos)
+            return TitleArtwork(backdrop?.let { DesktopArtwork.TMDB_IMAGE + "/original" + it.optString("file_path") }.orEmpty(), logos)
         }
         return TitleArtwork("", emptyList())
     }
