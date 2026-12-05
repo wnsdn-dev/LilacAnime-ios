@@ -111,7 +111,11 @@ final class CatalogModel: ObservableObject {
         searchNote = nil; canLoadMore = false
         let preferred = source
         indexSearch = Task { [weak self] in
-            let first = await UnifiedSources.shared.search([typed], preferred: preferred)
+            let first = await UnifiedSources.shared.search([typed], preferred: preferred) { [weak self] partial in
+                // The cards so far, as each source answers: the fastest source's show at once.
+                guard let self, token == self.generation else { return }
+                self.hits = partial; self.loading = false
+            }
             guard let self, token == self.generation else { return }
             self.hits = first; self.loading = false
             var variants = await DesktopCatalog.shared.variants(typed)
@@ -333,6 +337,11 @@ struct DetailView: View {
     @State private var alternatives: [SourceMatch]
     @State private var findingSources = false
     @State private var tried: Set<String> = []
+    /// The history ids that are this work on any source (refreshed as other sources are found).
+    @State private var sameWork: Set<String> = []
+    private func refreshSameWork() {
+        sameWork = UnifiedSources.shared.historyIDs(of: anime, source: source, also: ([SourceMatch(source: startSource, anime: start)] + alternatives).map(\.id), history: library.history)
+    }
     init(summary: Anime, source: String, alternatives: [SourceMatch] = []) {
         start = summary; startSource = source; _alternatives = State(initialValue: alternatives)
     }
@@ -359,7 +368,8 @@ struct DetailView: View {
     /// Detail 재생 (app.js resumeEpisode): the last played episode of this series, found by its id or else by its number,
     /// resumed below 95% and started over from there on; without one, the first playable episode.
     private var resume: (EpisodeServer, Int, Bool)? {
-        if let last = library.history.first(where: { $0.anime.id == source + ":" + anime.id }) {
+        // The last episode watched of this work on any source (one picked on another plays the same number here).
+        if let last = library.history.filter({ sameWork.contains($0.anime.id) }).max(by: { $0.updatedAt < $1.updatedAt }) {
             for server in model.servers {
                 if let index = server.episodes.firstIndex(where: { $0.id == last.episodeID }) { return (server, index, resumable(last)) }
             }
@@ -437,7 +447,8 @@ struct DetailView: View {
                 } else if model.anime == nil { model.load(summary, source: source) }
                 newestFirst = UserDefaults.standard.bool(forKey: sortKey)
             }
-            .task { await findSources() }
+            .task { refreshSameWork(); await findSources(); refreshSameWork() }
+            .onChange(of: library.history.count) { _ in refreshSameWork() }
             .onChange(of: model.loading) { loading in if !loading { fallBackIfEmpty() } }
     }
     /// The work looked up on the other sources (the search's other cards for it shown at once).
@@ -458,6 +469,7 @@ struct DetailView: View {
         model.reset()
         model.load(summary, source: source)
         newestFirst = UserDefaults.standard.bool(forKey: sortKey)
+        refreshSameWork()
         Task { await loadArtwork() }
     }
     /// A source that failed or has nothing to play gives way to the next one that has the work, once each.
@@ -798,9 +810,10 @@ struct DetailView: View {
     /// this work whose episode is not in the list (the phone's, an older list) the episode of the same number
     /// (desktop 8065f4a episodeWatchProgress). Once watched it stays 100 though it is watched again.
     private func watchProgress(_ episodes: [Episode]) -> [String: Double] {
-        let work = source + ":" + anime.id, ids = Set(episodes.map(\.id))
+        let ids = Set(episodes.map(\.id))
         var progress: [String: Double] = [:]
-        for entry in library.history where entry.anime.id == work {
+        // Watched on another source: the episode of the same number (that source's ids are not this list's).
+        for entry in library.history where sameWork.contains(entry.anime.id) {
             let id = ids.contains(entry.episodeID) ? entry.episodeID : episodes.first { Int($0.number) == entry.number && !$0.dubbed }?.id
             guard let id else { continue }
             progress[id] = max(progress[id] ?? 0, entry.watchedPercent)

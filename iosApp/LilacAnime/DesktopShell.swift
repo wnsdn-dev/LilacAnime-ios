@@ -331,8 +331,10 @@ struct DesktopHistoryView: View {
         let entries = query.isEmpty ? library.history : library.history.filter {
             $0.anime.title.localizedCaseInsensitiveContains(query) || $0.episodeTitle.localizedCaseInsensitiveContains(query)
         }
-        return Dictionary(grouping: entries, by: { $0.anime.id }).values
-            .map { HistoryGroup(id: $0[0].anime.id, entries: $0) }
+        // A work watched on more than one source is one card.
+        let works = UnifiedSources.shared.workIDs(library.history)
+        return Dictionary(grouping: entries, by: { works[$0.anime.id] ?? $0.anime.id }).values
+            .map { HistoryGroup(id: works[$0[0].anime.id] ?? $0[0].anime.id, entries: $0) }
             .sorted { ($0.latest.updatedAt) > ($1.latest.updatedAt) }
     }
     private func card(_ group: HistoryGroup) -> some View {
@@ -340,7 +342,7 @@ struct DesktopHistoryView: View {
         let progress = entry.duration > 0 ? min(entry.position / entry.duration, 1) : (entry.progressPercent ?? 0) / 100
         return VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
-                AnimeArtwork(url: entry.anime.anime.backdrop.isEmpty ? entry.anime.poster : entry.anime.anime.backdrop, width: geometry.size.width, height: geometry.size.height, alignment: .posterFocus)
+                HistoryArtwork(entry: entry, width: geometry.size.width, height: geometry.size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay {
                         Image(systemName: selecting ? (selected.contains(group.id) ? "checkmark.circle.fill" : "circle") : "play.fill")

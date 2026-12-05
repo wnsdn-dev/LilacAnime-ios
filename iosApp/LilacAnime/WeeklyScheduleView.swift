@@ -64,8 +64,14 @@ struct WeeklyScheduleView: View {
     @State private var selected = ScheduleWeek.today
     @State private var expanded = false
     private let weekdays = ["월", "화", "수", "목", "금", "토", "일"]
-    /// 내 목록's works by every name they go by (from any source: a schedule names a work its own way).
-    private var favoriteKeys: Set<String> {
+    /// 내 목록's works by every name they go by, worked out when 내 목록 changes (not on every redraw).
+    @State private var favoriteKeys: Set<String> = []
+    /// Only 내 목록's works shown (kept between launches).
+    @AppStorage("scheduleSavedOnly") private var savedOnly = false
+    /// With 내 목록 emptied the filter would hide everything behind a switch that cannot be turned off.
+    private var onlySaved: Bool { savedOnly && !library.favorites.isEmpty }
+    /// Every name 내 목록's works go by (from any source: a schedule names a work its own way).
+    private var savedNames: Set<String> {
         Set(library.favorites.flatMap { saved -> [String] in
             let name = DesktopCatalog.shared.record(saved)
             return [saved.anime.title, saved.anime.native, saved.anime.english, saved.anime.romaji, name?.korean ?? "", name?.english ?? ""] + (name?.aliases ?? [])
@@ -78,7 +84,7 @@ struct WeeklyScheduleView: View {
     /// 내 목록's works first, then by time and title.
     private var items: [WeeklyScheduleEntry] {
         let keys = favoriteKeys
-        return (model.result?.items ?? []).map { ($0, favorite($0, keys: keys)) }.sorted { lhs, rhs in
+        return (model.result?.items ?? []).map { ($0, favorite($0, keys: keys)) }.filter { !onlySaved || $0.1 }.sorted { lhs, rhs in
             if lhs.1 != rhs.1 { return lhs.1 }
             let (left, right) = (lhs.0, rhs.0)
             let a = left.time.isEmpty ? "99:99" : left.time
@@ -96,6 +102,8 @@ struct WeeklyScheduleView: View {
             HStack {
                 Text(heading).font(.headline)
                 Spacer()
+                Button { savedOnly.toggle() } label: { LilacChip(text: "♥ 내 목록만", selected: onlySaved) }.buttonStyle(.plain)
+                    .disabled(library.favorites.isEmpty).accessibilityLabel(savedOnly ? "전체 일정 보기" : "내 목록 작품만 보기")
                 Button("오늘") { dates = ScheduleWeek.dates(); selected = ScheduleWeek.today; reload() }
             }
             if !(source == "linkani" && model.result?.native == true) {
@@ -118,7 +126,7 @@ struct WeeklyScheduleView: View {
             if let error = model.error { Text(error).font(.caption).foregroundStyle(LilacStyle.muted) }
             if let result = model.result {
                 Text(result.note + " · \(items.count)개 일정").font(.caption).foregroundStyle(LilacStyle.muted)
-                if items.isEmpty { Text("이 요일에는 등록된 일정이 없습니다.").font(.subheadline).foregroundStyle(LilacStyle.muted).padding(.vertical, 12) }
+                if items.isEmpty { Text(onlySaved ? "이 요일에는 내 목록 작품의 일정이 없습니다." : "이 요일에는 등록된 일정이 없습니다.").font(.subheadline).foregroundStyle(LilacStyle.muted).padding(.vertical, 12) }
                 let keys = favoriteKeys
                 ForEach(Array((expanded ? items : Array(items.prefix(6))).enumerated()), id: \.offset) { _, item in
                     let saved = favorite(item, keys: keys)
@@ -133,6 +141,7 @@ struct WeeklyScheduleView: View {
             if model.error != nil || model.result?.native == false { Button("다시 시도") { reload() } }
         }
         .task(id: "\(source)/\(selected)/\(ScheduleWeek.key(dates[0]))/\(refresh)") { reload() }
+        .task(id: library.favorites.map(\.id)) { favoriteKeys = savedNames }
         .onChange(of: scenePhase) { phase in
             if phase == .active && ScheduleWeek.key(dates[0]) != ScheduleWeek.key(ScheduleWeek.dates()[0]) {
                 dates = ScheduleWeek.dates(); selected = ScheduleWeek.today

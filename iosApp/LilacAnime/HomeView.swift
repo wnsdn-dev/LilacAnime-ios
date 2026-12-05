@@ -47,8 +47,10 @@ struct HomeView: View {
     }
     private var gutter: CGFloat { LilacStyle.gutter(sizeClass) }
     private var continuing: [WatchEntry] {
+        // One card per work, though it was watched on more than one source.
         var seen: Set<String> = []
-        return Array(library.history.filter { seen.insert($0.anime.id).inserted }.prefix(6))
+        let works = UnifiedSources.shared.workIDs(library.history)
+        return Array(library.history.filter { seen.insert(works[$0.anime.id] ?? $0.anime.id).inserted }.prefix(6))
     }
     var body: some View {
         NavigationStack {
@@ -128,7 +130,7 @@ struct HomeView: View {
                         let progress = entry.duration > 0 ? min(entry.position / entry.duration, 1) : (entry.progressPercent ?? 0) / 100
                         PlaybackButton(item: PlaybackItem(entry: entry)) {
                             VStack(alignment: .leading, spacing: 0) {
-                                AnimeArtwork(url: entry.anime.anime.backdrop.isEmpty ? entry.anime.poster : entry.anime.anime.backdrop, width: width, height: width * 9 / 16, alignment: .posterFocus)
+                                HistoryArtwork(entry: entry, width: width, height: width * 9 / 16)
                                     .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster))
                                     .overlay { Image(systemName: "play.fill").font(.system(size: 18)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.6), in: Circle()) }
                                     .overlay(alignment: .bottom) {

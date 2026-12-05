@@ -424,3 +424,27 @@ enum ContentSources {
         switch key { case "local": return "다운로드"; case "ohli24": return "애니24"; case "linkani": return "링크애니"; case "reanime": return "RE:Anime"; case "miruro": return "Miruro"; case "animenosub": return "Animenosub"; default: return key }
     }
 }
+
+/// A watched work's wide picture for its history card: the header picture of its page (TMDB backdrop, AniList banner)
+/// once found, else the source's backdrop or, stretched, its poster. A tall poster made wide was blurry on an iPad.
+struct HistoryArtwork: View {
+    let entry: WatchEntry
+    var width: CGFloat? = nil
+    var height: CGFloat = 210
+    @ObservedObject private var artworks = TitleArtworkStore.shared
+    private var wide: String? {
+        let banner = artworks.cached(entry.anime.anime, source: entry.anime.source)?.banner ?? ""
+        if !banner.isEmpty { return banner }
+        return entry.anime.anime.backdrop.isEmpty ? nil : entry.anime.anime.backdrop
+    }
+    var body: some View {
+        Group {
+            if let wide { AnimeArtwork(url: wide, width: width, height: height, preloaded: artworks.image(wide)) }
+            else { AnimeArtwork(url: entry.anime.poster, width: width, height: height, alignment: .posterFocus) }
+        }.task(id: entry.anime.id) {
+            if !UIShowcase.enabled && artworks.cached(entry.anime.anime, source: entry.anime.source)?.banner.isEmpty != false {
+                await artworks.artwork(entry.anime.anime, source: entry.anime.source)
+            }
+        }
+    }
+}

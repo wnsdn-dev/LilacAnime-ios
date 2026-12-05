@@ -64,21 +64,23 @@ internal class AnissiaDiscovery(private val repository: SourceRepository, privat
         val askedSeason = DesktopCommunity.season(title) ?: DesktopTitleRules.season(title).takeIf { it > 1 }
             ?: DesktopCommunity.season(subjectTitle) ?: DesktopCommunity.bareDigitSeason(subjectTitle)
         val downloads = CommunityAssets(repository)
-        val output = mutableListOf<SubtitleAsset>()
-        for (maker in (0 until captions.length()).mapNotNull(captions::optJSONObject).sortedByDescending { it.optString("updDt") }) {
+        // The makers are asked together (each one's blog is several requests), their answers kept in their order.
+        val makers = (0 until captions.length()).mapNotNull(captions::optJSONObject).sortedByDescending { it.optString("updDt") }
+        val perMaker = coroutineScope { makers.map { maker -> async {
+            val output = mutableListOf<SubtitleAsset>()
             val website = maker.optString("website")
-            if (!website.startsWith("https://") || makerWebsite.isNotBlank() && website != makerWebsite) continue
+            if (!website.startsWith("https://") || makerWebsite.isNotBlank() && website != makerWebsite) return@async output
             try {
                 if (CommunityAssets.folderId(website) != null) {
                     val number = episodeKey.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: episode.toDouble()
                     val match = CommunityMatch(CommunityPost(subjectTitle, website, ""), listOf(website), episode, false,
                         bundle = true, episodeNumber = number, fileSeason = askedSeason)
                     output += downloads.assets(match, "Anissia · " + maker.optString("name"), "anissia", subjectTitle)
-                    continue
+                    return@async output
                 }
                 val address = Url(website)
                 // Kairan and Csora are their own sources (SubtitleDiscovery.makerSubtitles sends a pick of either there).
-                if (address.host in listOf("kairan03.blogspot.com", "csora556.blogspot.com")) continue
+                if (address.host in listOf("kairan03.blogspot.com", "csora556.blogspot.com")) return@async output
                 val origin = address.protocol.name + "://" + address.host
                 val subject = anime.optString("subject")
                 val naver = address.host in listOf("blog.naver.com", "m.blog.naver.com")
@@ -93,7 +95,7 @@ internal class AnissiaDiscovery(private val repository: SourceRepository, privat
                     // A site of its own (downloads behind its own check): its post for the episode is offered to open.
                     if (linked.isNotBlank() && makerPostMatches(linked, episodeKey, episode))
                         output += SubtitleAsset("Anissia · " + maker.optString("name") + " 원본 게시물", website, "post", 0.6, postURL = website)
-                    continue
+                    return@async output
                 }
                 val document = Ksoup.parse(linked)
                 // og:title is the post's own; the page title ends with the blog's name ("… :: 블로그", "… — 블로그", "… | 블로그").
@@ -189,16 +191,17 @@ internal class AnissiaDiscovery(private val repository: SourceRepository, privat
                         output += downloads.assets(match, "Anissia · " + maker.optString("name"), "anissia", title)
                         output += SubtitleAsset("Anissia · " + maker.optString("name") + " 원본 게시물", match.post.url, "post", match.score, match.episode, match.strict, match.bundle, match.post.url, match.episodeNumber)
                     }
-                    continue
+                    return@async output
                 }
-                val match = DesktopEpisodeRules.findPost(subject, episode, candidates, episodeKey, offsets) ?: continue
+                val match = DesktopEpisodeRules.findPost(subject, episode, candidates, episodeKey, offsets) ?: return@async output
                 val html = pages[match.post.url] ?: repository.getText(match.post.url)
                 output += attachments(html, match.post.url, maker.optString("name"), episode)
                 output += SubtitleAsset("Anissia · " + maker.optString("name") + " 원본 게시물", match.post.url, "post", match.similarity)
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { /* Try the next maker. */ }
-        }
-        return output.distinctBy { it.url }
+            output
+        } }.awaitAll() }
+        return perMaker.flatten().distinctBy { it.url }
     }
     /** The mobile page of a Naver post: the desktop address answers a phone with a script sending it there, not the post. */
     private fun naverPost(blogId: String, logNo: String) = "https://m.blog.naver.com/PostView.naver?blogId=" + blogId.encodeURLPathPart() + "&logNo=" + logNo
