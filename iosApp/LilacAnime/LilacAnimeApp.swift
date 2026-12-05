@@ -10,6 +10,7 @@ struct LilacAnimeApp: App {
     @StateObject private var updater = DesktopUpdater.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var restored = false
+    @Namespace private var heroPoster
     init() {
         MiruroTransportRegistry.shared.transport = MiruroBrowser.shared
         CrossSiteCacheRegistry.shared.store = CrossSiteDiskCache.shared
@@ -33,6 +34,7 @@ struct LilacAnimeApp: App {
                     DesktopWorkspace()
                 }
             }.environmentObject(library).environmentObject(downloads).environmentObject(playback).environmentObject(navigation)
+                .environment(\.lilacHeroNamespace, heroPoster)
                 .background {
                     if restored && !UIShowcase.enabled {
                         ProviderPlayerView(resolver: downloads.resolver).opacity(0.001)

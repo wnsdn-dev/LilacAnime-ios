@@ -193,6 +193,7 @@ struct AnimePosterCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             AnimeArtwork(url: anime.poster, width: width, height: height)
+                .lilacHeroSource("poster|\(anime.id)")
                 .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster))
                 .overlay(alignment: .topTrailing) {
                     // The source's score on the poster (app.js card: ★ 8.5).

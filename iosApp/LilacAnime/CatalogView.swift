@@ -359,6 +359,7 @@ struct DetailView: View {
                 }.padding(.horizontal, gutter).padding(.top, wide ? -200 : -130).padding(.bottom, 30)
             }
         }.background(LilacStyle.background)
+            .lilacHeroZoom("poster|\(summary.id)")
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .task(id: model.anime == nil ? "summary" : "detail") { await loadArtwork() }

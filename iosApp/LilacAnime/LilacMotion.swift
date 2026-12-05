@@ -35,3 +35,43 @@ struct LilacAppearMotion: ViewModifier {
             .onAppear { withAnimation(LilacMotion.animation(reduced: reduced, duration: 0.28)) { appeared = true } }
     }
 }
+
+/// The namespace the poster-zoom transition plays in, declared once at the app root and handed down here:
+/// every tab keeps its own NavigationStack, so neither the cards nor the detail pages can share a @Namespace.
+private struct LilacHeroNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+extension EnvironmentValues {
+    var lilacHeroNamespace: Namespace.ID? {
+        get { self[LilacHeroNamespaceKey.self] }
+        set { self[LilacHeroNamespaceKey.self] = newValue }
+    }
+}
+@available(iOS 18.0, *)
+private struct LilacHeroSourceBody<Content: View>: View {
+    let content: Content
+    let id: String
+    @Environment(\.lilacHeroNamespace) private var namespace
+    var body: some View {
+        if let namespace { content.matchedTransitionSource(id: id, in: namespace) }
+        else { content }
+    }
+}
+@available(iOS 18.0, *)
+private struct LilacHeroZoomBody<Content: View>: View {
+    let content: Content
+    let id: String
+    @Environment(\.lilacHeroNamespace) private var namespace
+    var body: some View {
+        if let namespace { content.navigationTransition(.zoom(sourceID: id, in: namespace)) }
+        else { content }
+    }
+}
+extension View {
+    /// The tapped poster is where the detail page zooms out of (iOS 18; earlier versions push plainly).
+    @ViewBuilder func lilacHeroSource(_ id: String) -> some View {
+        if #available(iOS 18.0, *) { LilacHeroSourceBody(content: self, id: id) } else { self }
+    }
+    /// The pushed page zooms out of the tapped poster rather than sliding in (iOS 18; earlier versions push plainly).
+    @ViewBuilder func lilacHeroZoom(_ id: String) -> some View {
+        if #available(iOS 18.0, *) { LilacHeroZoomBody(content: self, id: id) } else { self }
+    }
+}
