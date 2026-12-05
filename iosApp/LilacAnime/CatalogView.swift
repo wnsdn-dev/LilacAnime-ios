@@ -538,8 +538,8 @@ struct DetailView: View {
                                 Image(systemName: downloadIcon(downloads.state(item))).font(.system(size: 17)).foregroundStyle(LilacStyle.muted).frame(width: 38, height: 38)
                             }.buttonStyle(.plain).disabled(!episode.playable).accessibilityLabel(episode.title + " " + downloadLabel(downloads.state(item)))
                         }.padding(.trailing, 8)
-                            .background(LilacStyle.card2, in: RoundedRectangle(cornerRadius: LilacStyle.radius))
-                            .overlay(RoundedRectangle(cornerRadius: LilacStyle.radius).stroke(LilacStyle.line))
+                            .background(LilacStyle.card2, in: RoundedRectangle(cornerRadius: LilacStyle.radiusRow))
+                            .overlay(RoundedRectangle(cornerRadius: LilacStyle.radiusRow).stroke(LilacStyle.line))
                             .overlay(alignment: .bottomLeading) {
                                 if let percent = watched[episode.id], percent > 0, percent < 90 {
                                     GeometryReader { size in Rectangle().fill(LilacStyle.accent).frame(width: size.size.width * percent / 100, height: 3) }
@@ -576,7 +576,7 @@ struct DetailView: View {
                 }
             }
             if let extras = model.anilist { anilistInformation(extras) }
-        }.padding(18).background(LilacStyle.card, in: RoundedRectangle(cornerRadius: 8))
+        }.padding(18).background(LilacStyle.card, in: RoundedRectangle(cornerRadius: LilacStyle.radiusRow))
     }
     /// 다음 화 · 8화 일본 방영 11월 13일 (금) 오후 10:30 (2일 후), while one is announced.
     private var airingLine: String? {
@@ -674,11 +674,11 @@ struct DetailView: View {
     private func extraCard(_ work: ExtraWork) -> some View {
         Button { navigation.search(work.title) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                AnimeArtwork(url: work.image, width: 120, height: 170).clipShape(RoundedRectangle(cornerRadius: LilacStyle.radius))
+                AnimeArtwork(url: work.image, width: 120, height: 170).clipShape(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster))
                     .overlay(alignment: .topTrailing) {
                         if work.score > 0 {
-                            Text("★ " + String(format: "%g", work.score)).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                                .padding(.horizontal, 6).padding(.vertical, 3).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4)).padding(6)
+                            Text("★ " + String(format: "%g", work.score)).font(.system(size: 11, weight: .bold)).foregroundStyle(LilacStyle.score)
+                                .padding(.horizontal, 8).padding(.vertical, 4).background(.black.opacity(0.55), in: Capsule()).padding(8)
                         }
                     }
                 Text(work.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(LilacStyle.text).lineLimit(2).frame(width: 120, alignment: .leading)

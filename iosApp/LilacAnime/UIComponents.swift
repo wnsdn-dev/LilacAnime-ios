@@ -16,7 +16,9 @@ enum LilacStyle {
     static let text = dynamic(0xF0EDF6, 0x1C1B1F)         // --text
     static let score = Color(uiColor: UIColor(rgb: 0xF4CF72)) // .hero-score
     static let onAccent = Color(uiColor: UIColor(rgb: 0x1C1B1F))
-    static let radius: CGFloat = 6                        // --ott-radius
+    static let radius: CGFloat = 8                        // small controls: chips, buttons, badges
+    static let radiusRow: CGFloat = 12                    // list rows and episode cards
+    static let radiusPoster: CGFloat = 14                 // posters, banners, big cards
     static func gutter(_ sizeClass: UserInterfaceSizeClass?) -> CGFloat { sizeClass == .regular ? 32 : 16 }
 }
 extension UIColor {
@@ -148,7 +150,8 @@ struct AnimeArtwork: View {
         GeometryReader { geometry in
             let key = "\(url)|\(Int(geometry.size.width))x\(Int(geometry.size.height))"
             ZStack {
-                LilacStyle.card2
+                // A quiet lilac wash instead of flat grey while the picture loads (or when there is none).
+                LinearGradient(colors: [LilacStyle.accent.opacity(0.16), LilacStyle.card2], startPoint: .topLeading, endPoint: .bottomTrailing)
                 if let image = preloaded ?? (loadedKey == key ? loaded : nil) ?? PosterImageStore.shared.cached(url, maxPixel: PosterImageStore.target(geometry.size, scale: displayScale)) {
                     Image(uiImage: image).resizable().scaledToFill()
                 }
@@ -169,14 +172,15 @@ struct AnimePosterCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             AnimeArtwork(url: anime.poster, width: width, height: height)
-                .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radius))
+                .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster))
                 .overlay(alignment: .topTrailing) {
                     // The source's score on the poster (app.js card: ★ 8.5).
                     if anime.score > 0 {
-                        Text("★ " + String(format: "%g", (anime.score * 100).rounded() / 100)).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 3).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4)).padding(6)
+                        Text("★ " + String(format: "%g", (anime.score * 100).rounded() / 100)).font(.system(size: 11, weight: .bold)).foregroundStyle(LilacStyle.score)
+                            .padding(.horizontal, 8).padding(.vertical, 4).background(.black.opacity(0.55), in: Capsule()).padding(8)
                     }
                 }
+                .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
             AnimeDisplayTitle(anime: anime).font(.system(size: 14, weight: .semibold)).foregroundStyle(LilacStyle.text).lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .topLeading).padding(.top, 9)
             Text([anime.year, anime.format, anime.genres.first ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -306,8 +310,8 @@ struct HomeHero: View {
                 let active = offset == min(index, picks.count - 1)
                 Button { index = offset } label: {
                     AnimeArtwork(url: candidate.poster, width: active ? 200 : 92, height: active ? 300 : 138)
-                        .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radius))
-                        .overlay(RoundedRectangle(cornerRadius: LilacStyle.radius).stroke(.white.opacity(active ? 0.12 : 0)))
+                        .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster))
+                        .overlay(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster).stroke(.white.opacity(active ? 0.12 : 0)))
                         .shadow(color: .black.opacity(active ? 0.7 : 0), radius: 30, y: 28)
                         .opacity(active ? 1 : 0.5)
                 }.buttonStyle(.plain).accessibilityLabel(candidate.title)

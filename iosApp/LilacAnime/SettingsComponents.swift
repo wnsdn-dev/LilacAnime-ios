@@ -202,11 +202,11 @@ struct SettingSyncInput: View {
 }
 
 extension View {
-    /// The block's frame: panel colour, a hairline border, radius 8.
+    /// The block's frame: panel colour, a hairline border.
     func settingCard() -> some View {
         padding(.horizontal, 18).padding(.vertical, 16)
-            .background(LilacStyle.card, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(LilacStyle.line))
+            .background(LilacStyle.card, in: RoundedRectangle(cornerRadius: LilacStyle.radiusRow))
+            .overlay(RoundedRectangle(cornerRadius: LilacStyle.radiusRow).stroke(LilacStyle.line))
     }
     /// .tmdb-row input: a field on the page colour with a hairline border.
     func settingField() -> some View {

@@ -12,13 +12,11 @@ struct DesktopWorkspace: View {
     @State private var search = ""
     private let destinations: [(String, String)] = [("home", "홈"), ("catalog", "전체"), ("history", "시청기록"), ("favorites", "내 목록")]
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            // A source chosen is the desktop's location.reload(): each page (its lists, errors and open series) starts
-            // again for it. 설정 stays where it is scrolled to.
-            page.id(navigation.section == "settings" ? navigation.section : navigation.section + "|" + library.preferences.source)
-                .modifier(LilacAppearMotion()).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.background(LilacStyle.background)
+        Group {
+            if #available(iOS 26.0, *) { tabWorkspace }
+            else { legacyWorkspace }
+        }
+            .background(LilacStyle.background)
             .environmentObject(navigation)
             .task(id: library.preferences.source) {
                 // The saved catalog is read after launch: until then it looks empty and would be gathered again from the start.
@@ -37,6 +35,37 @@ struct DesktopWorkspace: View {
                 Button("확인") { downloads.notice = nil }
                 Button("다운로드 보기") { downloads.notice = nil; navigation.section = "favorites"; navigation.showDownloads = true }
             } message: { Text(downloads.notice ?? "") }
+    }
+    /// The desktop layout for systems before iOS 26: the header across the top, the page under it.
+    private var legacyWorkspace: some View {
+        VStack(spacing: 0) {
+            header
+            // A source chosen is the desktop's location.reload(): each page (its lists, errors and open series) starts
+            // again for it. 설정 stays where it is scrolled to.
+            page.id(navigation.section == "settings" ? navigation.section : navigation.section + "|" + library.preferences.source)
+                .modifier(LilacAppearMotion()).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    /// iOS 26: the destinations as the liquid-glass tab bar, 검색 in the system's search tab. A source chosen still
+    //  reloads the pages for it; switching tabs keeps each page where it was.
+    @available(iOS 26.0, *)
+    private var tabWorkspace: some View {
+        TabView(selection: Binding(
+            // 시청기록 is a chip of 내 목록 in the tab layout: heading for it still lights up this tab.
+            get: { navigation.section == "history" ? "favorites" : navigation.section },
+            set: { navigation.section = $0 })) {
+            Tab("홈", systemImage: "house", value: "home") { tabPage("home") { HomeView(workspace: true) { navigation.section = "search" } } }
+            Tab("전체", systemImage: "square.grid.2x2", value: "catalog") { tabPage("catalog") { DesktopFullCatalog() } }
+            Tab("내 목록", systemImage: "heart", value: "favorites") { tabPage("favorites") { DesktopSavedView() } }
+            Tab("설정", systemImage: "gearshape", value: "settings") { tabPage("settings") { SettingsView() } }
+            Tab("검색", systemImage: "magnifyingglass", value: "search", role: .search) { tabPage("search") { CatalogView() } }
+        }
+    }
+    @ViewBuilder private func tabPage<Content: View>(_ key: String, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .id(key == "settings" ? key : key + "|" + library.preferences.source)
+            .modifier(LilacAppearMotion())
+            .accessibilityIdentifier(key == "settings" ? "workspace-settings" : "workspace-route-" + key)
     }
     private var header: some View {
         HStack(spacing: sizeClass == .regular ? 24 : 4) {
@@ -107,10 +136,12 @@ struct DesktopSavedView: View {
         VStack(spacing: 0) {
             HStack(spacing: 2) {
                 Button { tab = 0 } label: { LilacChip(text: "내 목록 \(library.favorites.count)", selected: tab == 0) }.buttonStyle(.plain)
-                Button { tab = 1 } label: { LilacChip(text: "다운로드 완료 \(downloads.entries.filter { $0.localFile != nil }.count)", selected: tab == 1) }.buttonStyle(.plain)
+                Button { tab = 1 } label: { LilacChip(text: "시청기록", selected: tab == 1) }.buttonStyle(.plain)
+                Button { tab = 2 } label: { LilacChip(text: "다운로드 완료 \(downloads.entries.filter { $0.localFile != nil }.count)", selected: tab == 2) }.buttonStyle(.plain)
             }.padding(3).background(LilacStyle.card2, in: RoundedRectangle(cornerRadius: 8))
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, LilacStyle.gutter(sizeClass)).padding(.vertical, 12)
-            if tab == 1 { NavigationStack { DownloadsView().toolbar(.hidden, for: .navigationBar) } }
+            if tab == 1 { DesktopHistoryView() }
+            else if tab == 2 { NavigationStack { DownloadsView().toolbar(.hidden, for: .navigationBar) } }
             else {
                 NavigationStack {
                     ScrollView {
@@ -136,8 +167,10 @@ struct DesktopSavedView: View {
                 }
             }
         }.background(LilacStyle.background)
-            .onAppear { if navigation.showDownloads { tab = 1; navigation.showDownloads = false } }
-            .onChange(of: navigation.showDownloads) { if $0 { tab = 1; navigation.showDownloads = false } }
+            .onAppear { if navigation.showDownloads { tab = 2; navigation.showDownloads = false } else if navigation.section == "history" { tab = 1 } }
+            .onChange(of: navigation.showDownloads) { if $0 { tab = 2; navigation.showDownloads = false } }
+            // 계속 시청하기 > and the start screen still name 시청기록: in the tab layout that is this page's chip.
+            .onChange(of: navigation.section) { if $0 == "history" { tab = 1 } }
     }
 }
 

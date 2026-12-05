@@ -122,7 +122,7 @@ struct HomeView: View {
                         PlaybackButton(item: PlaybackItem(entry: entry)) {
                             VStack(alignment: .leading, spacing: 0) {
                                 AnimeArtwork(url: entry.anime.anime.backdrop.isEmpty ? entry.anime.poster : entry.anime.anime.backdrop, width: width, height: width * 9 / 16, alignment: .posterFocus)
-                                    .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radius))
+                                    .clipShape(RoundedRectangle(cornerRadius: LilacStyle.radiusPoster))
                                     .overlay { Image(systemName: "play.fill").font(.system(size: 18)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.6), in: Circle()) }
                                     .overlay(alignment: .bottom) {
                                         ZStack(alignment: .leading) {
