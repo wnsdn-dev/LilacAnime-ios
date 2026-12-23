@@ -1,0 +1,9 @@
+{
+  "sites": {
+    "ohli24": ["https://a101.ohli24.com"],
+    "linkani": ["https://linkani.tv"],
+    "reanime": ["https://reanime.cz"],
+    "animenosub": ["https://animenosub.to"],
+    "miruro": ["https://www.miruro.to", "https://www.miruro.tv", "https://www.miruro.cx", "https://www.miruro.bz"]
+  }
+}
